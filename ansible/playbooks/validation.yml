@@ -1,0 +1,34 @@
+---
+- name: Validation
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      timeout: 30
+  pre_tasks:
+    - name: Validate request
+      ansible.builtin.import_tasks: tasks/common.yml
+  tasks:
+    - name: Independently validate Terraform values and simulated configuration
+      demo_contract:
+        service: "{{ service_request }}"
+        output: "{{ demo_tf_output }}"
+        network: "{{ demo_network_state }}"
+      register: validation
+    - name: Publish validation evidence
+      ansible.builtin.set_stats:
+        data:
+          demo_validation:
+            passed: true
+            checks: "{{ validation.checks }}"
+            scope: Terraform output and simulated device configuration; no live connectivity test
+        per_host: false
+        aggregate: false

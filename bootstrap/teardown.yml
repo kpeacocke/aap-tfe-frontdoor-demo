@@ -1,0 +1,70 @@
+---
+- name: Remove only the owned demo resources
+
+  hosts: localhost
+  gather_facts: false
+  environment:
+    CONTROLLER_HOST: "{{ cfg.aap.host | default('') }}"
+    CONTROLLER_OPTIONAL_API_URLPATTERN_PREFIX: "{{ cfg.aap.api_prefix | default('/api/') }}"
+    CONTROLLER_VERIFY_SSL: "{{ cfg.aap.validate_certs | default(true) | string }}"
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ cfg.tfe.address }}"
+      tfe_verify_tls: "{{ cfg.tfe.verify_tls }}"
+  pre_tasks:
+    - name: Load configuration
+      ansible.builtin.import_tasks: tasks/load.yml
+    - name: Refuse unowned name collisions before any write
+      demo_guard:
+        config: "{{ cfg }}"
+        marker: "{{ owner_marker }}"
+        name: "{{ resource_name }}"
+        controller_token: "{{ lookup('env', 'CONTROLLER_OAUTH_TOKEN') }}"
+        tfe_token: "{{ lookup('env', 'TFE_TOKEN') }}"
+      register: ownership
+  tasks:
+    - name: Require exact ownership acknowledgement
+      ansible.builtin.assert:
+        that: lookup('env', 'DEMO_DESTROY_OWNER') == cfg.owner_id
+        fail_msg: Set DEMO_DESTROY_OWNER to this configuration's owner_id to authorise removal.
+    - name: Safely remove Terraform resources first
+      ansible.builtin.import_tasks: tasks/teardown_tfe.yml
+    - name: Remove owned workflow
+      awx.awx.workflow_job_template:
+        name: "{{ resource_name }}"
+        organization: "{{ resource_name }}"
+        state: absent
+      when: ownership.controller.organizations | length > 0
+    - name: Remove owned job templates
+      awx.awx.job_template:
+        name: "{{ resource_name }}-{{ item }}"
+        organization: "{{ resource_name }}"
+        state: absent
+      loop: "{{ job_steps }}"
+      when: ownership.controller.organizations | length > 0
+    - name: Remove owned inventory
+      awx.awx.inventory:
+        name: "{{ resource_name }}"
+        organization: "{{ resource_name }}"
+        state: absent
+      when: ownership.controller.organizations | length > 0
+    - name: Remove owned SCM project
+      awx.awx.project:
+        name: "{{ resource_name }}"
+        organization: "{{ resource_name }}"
+        state: absent
+      when: ownership.controller.organizations | length > 0
+    - name: Remove owned runtime credential
+      awx.awx.credential:
+        name: "{{ resource_name }}-tfe"
+        organization: "{{ resource_name }}"
+        credential_type: "{{ resource_name }}-tfe-type"
+        state: absent
+      when: ownership.controller.credentials | length > 0
+    - name: Remove owned credential type
+      awx.awx.credential_type:
+        name: "{{ resource_name }}-tfe-type"
+        state: absent
+    - name: Explain retained organisation shell
+      ansible.builtin.debug:
+        msg: 'The empty AAP organisation is retained to preserve memberships and audit scope. Remove it manually if no longer needed. No shared EE, SCM credential or TFE organisation is deleted.'

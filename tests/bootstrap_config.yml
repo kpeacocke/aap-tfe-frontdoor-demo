@@ -1,0 +1,17 @@
+---
+- name: Test bootstrap profile loading without remote calls
+  hosts: localhost
+  gather_facts: false
+  environment:
+    CONTROLLER_HOST: "{{ cfg.aap.host | default('') }}"
+    CONTROLLER_OPTIONAL_API_URLPATTERN_PREFIX: "{{ cfg.aap.api_prefix | default('/api/') }}"
+  tasks:
+    - name: Load the same configuration tasks as bootstrap
+      ansible.builtin.import_tasks: ../bootstrap/tasks/load.yml
+    - name: Verify recursive profile defaults
+      ansible.builtin.assert:
+        that:
+          - cfg.aap.host == 'https://aap.invalid'
+          - cfg.tfe.address == 'https://app.terraform.io'
+          - cfg.service.vlan_id == 120
+          - owner_marker == 'frontdoor-demo:v0.1:00000000-0000-4000-8000-000000000001'

@@ -1,0 +1,2 @@
+ansible-core==2.18.14
+pytfe==1.4.1

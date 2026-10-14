@@ -1,0 +1,34 @@
+---
+- name: Configure portable front door demo
+
+  hosts: localhost
+  gather_facts: false
+  environment:
+    CONTROLLER_HOST: "{{ cfg.aap.host | default('') }}"
+    CONTROLLER_OPTIONAL_API_URLPATTERN_PREFIX: "{{ cfg.aap.api_prefix | default('/api/') }}"
+    CONTROLLER_VERIFY_SSL: "{{ cfg.aap.validate_certs | default(true) | string }}"
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ cfg.tfe.address }}"
+      tfe_verify_tls: "{{ cfg.tfe.verify_tls }}"
+  pre_tasks:
+    - name: Load configuration
+      ansible.builtin.import_tasks: tasks/load.yml
+    - name: Refuse unowned name collisions before any write
+      demo_guard:
+        config: "{{ cfg }}"
+        marker: "{{ owner_marker }}"
+        name: "{{ resource_name }}"
+        controller_token: "{{ lookup('env', 'CONTROLLER_OAUTH_TOKEN') }}"
+        tfe_token: "{{ lookup('env', 'TFE_TOKEN') }}"
+      register: ownership
+  tasks:
+    - name: Require separate runtime credential before configuring platforms
+      ansible.builtin.assert:
+        that: lookup('env', 'TFE_RUNTIME_TOKEN') | length > 0
+        fail_msg: Export TFE_RUNTIME_TOKEN before bootstrap.
+      no_log: true
+    - name: Configure Terraform control plane
+      ansible.builtin.import_tasks: tasks/configure_tfe.yml
+    - name: Configure AAP control plane
+      ansible.builtin.import_tasks: tasks/configure_aap.yml

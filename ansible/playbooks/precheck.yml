@@ -1,0 +1,38 @@
+---
+- name: Precheck
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      timeout: 30
+  pre_tasks:
+    - name: Validate request
+      ansible.builtin.import_tasks: tasks/common.yml
+  tasks:
+    - name: Read workspace and confirm ownership and execution policy
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: workspace_read
+      no_log: true
+    - name: Check dedicated workspace policy
+      ansible.builtin.assert:
+        that:
+          - workspace_read.json.data.attributes.description == demo_runtime.owner_marker
+          - workspace_read.json.data.attributes.name == demo_runtime.name
+          - not workspace_read.json.data.attributes['auto-apply']
+          - not workspace_read.json.data.attributes.locked
+          - workspace_read.json.data.attributes['execution-mode'] == 'remote'
+    - name: Publish request evidence
+      ansible.builtin.set_stats:
+        data:
+          demo_request: "{{ service_request }}"
+        per_host: false
+        aggregate: false

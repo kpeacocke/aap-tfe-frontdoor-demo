@@ -1,0 +1,21 @@
+---
+# Integration contract, NOT an installable portal template or claimed portal API schema.
+# Map these fields to your installed Automation Portal version's supported template.
+portal_stub:
+  title: Deploy network service
+  description: Governed TFE plan/apply with simulated network configuration (v0.1).
+  aap_workflow_name: '<demo.prefix>-network-service'
+  launch_kind: workflow_job_template
+  inputs:
+    change_reference:
+      type: string
+      required: true
+      min_length: 3
+      max_length: 80
+  acceptance:
+    - Resolve the workflow ID in the dedicated demo organisation.
+    - Use the portal user's AAP identity and existing RBAC.
+    - Send only change_reference through the workflow survey.
+    - Link the user to the workflow job and approval status.
+    - Display demo_evidence from the evidence job artifacts.
+    - Do not expose tokens, raw extra_vars, workspace IDs or apply-only launch actions.

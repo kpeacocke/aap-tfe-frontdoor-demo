@@ -1,0 +1,84 @@
+#!/usr/bin/python
+"""Validate the no-cloud contract without network access or third-party packages."""
+from ipaddress import ip_network, ip_address
+import re
+from uuid import UUID
+from urllib.parse import urlsplit
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def service_contract(service, output=None, network=None):
+    required = {'name', 'environment', 'vlan_id', 'subnet_cidr', 'change_reference'}
+    require(set(service) == required, 'Service must contain exactly the documented five fields')
+    require(bool(re.fullmatch(r'[a-z][a-z0-9-]{2,39}', str(service['name']))), 'Invalid service name')
+    require(service['environment'] in ['test', 'dc1', 'dc2'], 'Invalid environment')
+    vlan = service['vlan_id']
+    require(type(vlan) is int and 1 <= vlan <= 4094, 'VLAN must be an integer from 1 to 4094')
+    subnet = ip_network(service['subnet_cidr'], strict=True)
+    require(subnet.version == 4 and subnet.prefixlen <= 28, 'Use a canonical IPv4 network /28 or larger')
+    require(bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._/-]{2,79}', service['change_reference'])), 'Invalid change reference')
+    expected = dict(network_name=service['name'], environment=service['environment'], vlan_id=vlan,
+                    subnet_cidr=str(subnet), gateway=str(subnet[1]), service_ip=str(subnet[10]),
+                    change_reference=service['change_reference'], simulated=True)
+    config = '\n'.join([f"vlan {vlan}", f" name {service['name']}", f"interface vlan {vlan}",
+                        f" ip address {subnet[1]} {subnet.netmask}", ''])
+    checks = ['input_contract']
+    if output is not None:
+        require(output == expected, 'Terraform output does not match the validated request')
+        checks += ['terraform_contract', 'gateway_in_subnet', 'service_ip_in_subnet']
+        require(ip_address(output['gateway']) in subnet, 'Gateway outside subnet')
+    if network is not None:
+        require(output is not None, 'Network validation requires Terraform output')
+        require(network == dict(mode='simulated', vlan_id=vlan, name=service['name'],
+                                cidr=str(subnet), gateway=str(subnet[1]), configuration=config),
+                'Simulated device configuration drift detected')
+        checks += ['simulated_device_configuration']
+    return dict(service=service, expected_output=expected, device_config=config, checks=checks)
+
+
+def validate_config(config):
+    require(config.get('provider') == 'no-cloud', 'v0.1 supports only no-cloud')
+    require(bool(re.fullmatch(r'[a-z][a-z0-9-]{5,23}', config['prefix'])), 'Use a dedicated 6–24 character prefix')
+    require(str(UUID(config['owner_id'])) == config['owner_id'], 'owner_id must be a canonical UUID')
+    for key in ['aap', 'tfe']:
+        address = config[key]['host' if key == 'aap' else 'address']
+        url = urlsplit(address)
+        require(url.scheme == 'https' and url.hostname and not url.username and not url.password
+                and url.path in ['', '/'] and not url.query and not url.fragment,
+                'Platform address must be an HTTPS origin without embedded credentials')
+        require(not address.endswith('/'), 'Remove trailing slash from platform origin')
+        require(type(config[key]['validate_certs' if key == 'aap' else 'verify_tls']) is bool,
+                'TLS verification must be a YAML boolean')
+    require(config['aap']['api_prefix'] in ['/api/', '/api/controller/'], 'Unsupported controller API prefix')
+    require(bool(re.fullmatch(r'[0-9a-f]{40}', config['aap']['scm_revision'])), 'Pin SCM to a full commit SHA')
+    require(config['aap']['scm_url'].startswith(('https://', 'ssh://', 'git@')), 'Use an accessible Git repository URL')
+    require('YOUR-ORG' not in config['aap']['scm_url'], 'Replace SCM URL example')
+    require(bool(config['aap']['execution_environment']), 'Specify an existing execution environment')
+    require(bool(re.fullmatch(r'[A-Za-z0-9_-]+', config['tfe']['organisation']))
+            and not config['tfe']['organisation'].startswith('REPLACE'), 'Specify an existing TFE organisation')
+    require(bool(re.fullmatch(r'1\.\d+\.\d+', config['tfe']['terraform_version'])), 'Pin a Terraform 1.x version')
+    require(30 <= config['tfe']['poll_timeout'] <= 3600, 'Polling timeout must be 30–3600 seconds')
+    return service_contract(config['service'])
+
+
+def main():
+    from ansible.module_utils.basic import AnsibleModule
+    module = AnsibleModule(argument_spec=dict(config=dict(type='dict'), service=dict(type='dict'),
+                           output=dict(type='dict'), network=dict(type='dict')), supports_check_mode=True,
+                           required_one_of=[['config', 'service']], mutually_exclusive=[['config', 'service']])
+    try:
+        if module.params['config'] is not None:
+            result = validate_config(module.params['config'])
+        else:
+            result = service_contract(module.params['service'], module.params['output'], module.params['network'])
+        module.exit_json(changed=False, **result)
+    except (ValueError, KeyError, TypeError) as exc:
+        module.fail_json(msg=str(exc))
+
+
+if __name__ == '__main__':
+    main()

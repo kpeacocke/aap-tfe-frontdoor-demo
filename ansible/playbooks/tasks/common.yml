@@ -1,0 +1,14 @@
+---
+- name: Validate runtime input contract
+  demo_contract:
+    service: "{{ demo_runtime.service | combine({'change_reference': change_reference | default(demo_runtime.service.change_reference)}) }}"
+  register: request_contract
+- name: Freeze validated request
+  ansible.builtin.set_fact:
+    service_request: "{{ request_contract.service }}"
+- name: Require injected runtime token and workspace
+  ansible.builtin.assert:
+    that:
+      - lookup('env', 'TFE_TOKEN') | length > 0
+      - demo_runtime.tfe_workspace_id is match('^ws-[A-Za-z0-9]+$')
+    fail_msg: Runtime credential and bootstrap-generated inventory are required.

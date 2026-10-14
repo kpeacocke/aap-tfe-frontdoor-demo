@@ -1,0 +1,30 @@
+---
+# Copy to config/demo.yml. Secrets belong in environment variables, never here.
+# Profiles supply defaults; this file overrides them recursively.
+demo:
+  prefix: ww-aap-tfe
+  # Generate once: python3 -c 'import uuid; print(uuid.uuid4())'
+  owner_id: REPLACE-WITH-A-UUID
+  aap:
+    host: https://aap.example.com
+    api_prefix: /api/controller/  # /api/ for a direct controller or AWX
+    validate_certs: true
+    # Publish THIS repository first. Pin a full commit SHA for reproducible demos.
+    scm_url: https://github.com/YOUR-ORG/aap-tfe-frontdoor-demo.git
+    scm_revision: REPLACE-WITH-40-CHAR-COMMIT-SHA
+    # Existing EE built from execution-environment.yml, accessible by AAP.
+    execution_environment: frontdoor-demo-ee
+    # Optional existing Source Control credential name for a private repository.
+    scm_credential: ''
+  tfe:
+    address: https://app.terraform.io
+    organisation: REPLACE-WITH-EXISTING-ORGANISATION
+    verify_tls: true
+    terraform_version: '1.11.4'
+    poll_timeout: 900
+  service:
+    name: checkout-test
+    environment: test
+    vlan_id: 120
+    subnet_cidr: 10.42.120.0/24
+    change_reference: CHG-DEMO-001

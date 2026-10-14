@@ -1,0 +1,19 @@
+---
+demo_defaults:
+  prefix: ww-sandbox
+  provider: no-cloud
+  aap:
+    api_prefix: /api/controller/
+    validate_certs: true
+    scm_credential: ''
+  tfe:
+    address: https://app.terraform.io
+    verify_tls: true
+    terraform_version: '1.11.4'
+    poll_timeout: 900
+  service:
+    name: checkout-test
+    environment: test
+    vlan_id: 120
+    subnet_cidr: 10.42.120.0/24
+    change_reference: CHG-DEMO-001

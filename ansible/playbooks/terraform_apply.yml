@@ -1,0 +1,68 @@
+---
+- name: Terraform apply
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      timeout: 30
+  pre_tasks:
+    - name: Validate request
+      ansible.builtin.import_tasks: tasks/common.yml
+  tasks:
+    - name: Require upstream workflow artifacts
+      ansible.builtin.assert:
+        that:
+          - demo_run_id is defined
+          - demo_configuration_version is defined
+    - name: Read the exact approved run
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/runs/{{ demo_run_id }}"
+      register: approved
+      no_log: true
+    - name: Verify the run belongs to this workspace and configuration
+      ansible.builtin.assert:
+        that:
+          - approved.json.data.relationships.workspace.data.id == demo_runtime.tfe_workspace_id
+          - approved.json.data.relationships['configuration-version'].data.id == demo_configuration_version
+          - not approved.json.data.attributes['is-destroy']
+          - not approved.json.data.attributes['plan-only']
+          - not approved.json.data.attributes['auto-apply']
+          - approved.json.data.attributes.status in ['planned_and_finished', 'applied'] or approved.json.data.attributes.actions['is-confirmable']
+    - name: Apply the approved run without creating a new plan
+      hashicorp.terraform.run:
+        run_id: "{{ demo_run_id }}"
+        state: applied
+        poll: true
+        poll_timeout: "{{ demo_runtime.tfe_poll_timeout }}"
+      when: approved.json.data.attributes.actions['is-confirmable']
+    - name: Check workspace still points to this run
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: current_workspace
+      no_log: true
+    - name: Reject intervening runs
+      ansible.builtin.assert:
+        that: current_workspace.json.data.relationships['current-run'].data.id == demo_run_id
+    - name: Retrieve only the non-sensitive service output
+      hashicorp.terraform.output:
+        workspace_id: "{{ demo_runtime.tfe_workspace_id }}"
+        name: network_service
+      register: tf_output
+    - name: Validate output independently against the request
+      demo_contract:
+        service: "{{ service_request }}"
+        output: "{{ tf_output.output.value }}"
+    - name: Publish Terraform contract across job boundaries
+      ansible.builtin.set_stats:
+        data:
+          demo_tf_output: "{{ tf_output.output.value }}"
+        per_host: false
+        aggregate: false

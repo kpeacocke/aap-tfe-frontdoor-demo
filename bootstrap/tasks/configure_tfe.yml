@@ -1,0 +1,32 @@
+---
+- name: Ensure dedicated Terraform project
+  hashicorp.terraform.project:
+    organization: "{{ cfg.tfe.organisation }}"
+    project: "{{ resource_name }}"
+    description: "{{ owner_marker }}"
+    state: present
+  register: tfe_project
+- name: Ensure dedicated remote workspace with approval required
+  hashicorp.terraform.workspace:
+    organization: "{{ cfg.tfe.organisation }}"
+    workspace: "{{ resource_name }}"
+    project_id: "{{ tfe_project.id }}"
+    description: "{{ owner_marker }}"
+    execution_mode: remote
+    terraform_version: "{{ cfg.tfe.terraform_version }}"
+    auto_apply: false
+    auto_apply_run_trigger: false
+    allow_destroy_plan: true
+    state: present
+  register: tfe_workspace
+- name: Ensure workspace service defaults
+  hashicorp.terraform.variable:
+    workspace_id: "{{ tfe_workspace.id }}"
+    key: "{{ item.key }}"
+    value: "{{ item.value | string }}"
+    category: terraform
+    hcl: false
+    sensitive: false
+    description: "{{ owner_marker }}"
+    state: present
+  loop: "{{ cfg.service | dict2items }}"

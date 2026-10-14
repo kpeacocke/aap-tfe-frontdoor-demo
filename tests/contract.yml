@@ -1,0 +1,25 @@
+---
+- name: Execute contract module locally
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Build independent expected contract
+      demo_contract:
+        service: &request
+          name: checkout-test
+          environment: test
+          vlan_id: 120
+          subnet_cidr: 10.42.120.0/24
+          change_reference: CHG-DEMO-001
+      register: contract
+    - name: Validate Terraform and simulated configuration hand-off
+      demo_contract:
+        service: *request
+        output: "{{ contract.expected_output }}"
+        network:
+          mode: simulated
+          vlan_id: 120
+          name: checkout-test
+          cidr: 10.42.120.0/24
+          gateway: 10.42.120.1
+          configuration: "{{ contract.device_config }}"

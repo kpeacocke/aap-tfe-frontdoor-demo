@@ -1,0 +1,24 @@
+---
+- name: Destroy state only when resources remain
+  hashicorp.terraform.run:
+    workspace_id: "{{ ownership.workspace.id }}"
+    is_destroy: true
+    auto_apply: true
+    run_message: "{{ owner_marker }} authorised teardown"
+    poll: true
+    poll_timeout: "{{ cfg.tfe.poll_timeout }}"
+  when:
+    - ownership.workspace | length > 0
+    - ownership.workspace.attributes['resource-count'] | int > 0
+- name: Safe-delete the empty workspace (never force-delete state)
+  hashicorp.terraform.workspace:
+    organization: "{{ cfg.tfe.organisation }}"
+    workspace: "{{ resource_name }}"
+    state: absent
+    force: false
+  when: ownership.workspace | length > 0
+- name: Delete the dedicated Terraform project only after workspace removal
+  hashicorp.terraform.project:
+    project_id: "{{ ownership.project.id }}"
+    state: absent
+  when: ownership.project | length > 0

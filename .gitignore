@@ -1,0 +1,17 @@
+.venv/
+.collections/
+.cache/
+__pycache__/
+.pytest_cache/
+*.pyc
+config/demo.yml
+config/*.local.yml
+.env
+.env.*
+!.env.example
+*.retry
+*.tfstate*
+.terraform/
+*.tfplan
+artifacts/
+*.zip

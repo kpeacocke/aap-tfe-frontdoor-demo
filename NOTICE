@@ -1,0 +1,5 @@
+This original workshop code is licensed under MIT. External Ansible collections,
+Python packages, Terraform and execution-environment base images retain their own
+licences. Dependencies are fetched, not bundled in the source archive.
+
+This project is not endorsed by Woolworths, Red Hat or HashiCorp.

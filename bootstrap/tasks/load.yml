@@ -1,0 +1,24 @@
+---
+- name: Load selected profile
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/../config/profiles/{{ lookup('env', 'DEMO_PROFILE') | default('local-demo', true) }}.yml"
+- name: Load operator configuration
+  ansible.builtin.include_vars:
+    file: "{{ lookup('env', 'DEMO_CONFIG') | default(playbook_dir + '/../config/demo.yml', true) }}"
+    name: operator_config
+- name: Merge profile and operator settings
+  ansible.builtin.set_fact:
+    cfg: "{{ demo_defaults | combine(operator_config.demo, recursive=true) }}"
+- name: Validate configuration before any remote write
+  demo_contract:
+    config: "{{ cfg }}"
+  register: checked_config
+- name: Set exact resource names and ownership marker
+  ansible.builtin.set_fact:
+    resource_name: "{{ cfg.prefix }}-network-service"
+    owner_marker: "frontdoor-demo:v0.1:{{ cfg.owner_id }}"
+    job_steps: [precheck, terraform_plan, terraform_apply, network_change, validation, evidence, cleanup]
+- name: Reject unsupported check-mode orchestration
+  ansible.builtin.assert:
+    that: not ansible_check_mode
+    fail_msg: 'Use scripts/validate.sh offline. Bootstrap and teardown require real reads and dependency IDs.'

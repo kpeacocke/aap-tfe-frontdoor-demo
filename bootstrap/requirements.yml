@@ -1,0 +1,7 @@
+---
+collections:
+  - name: awx.awx
+    version: 24.6.1
+  - name: https://github.com/hashicorp/terraform-ansible-collection.git
+    type: git
+    version: c0a7a6121d8998230841178357299f7173691a9c
