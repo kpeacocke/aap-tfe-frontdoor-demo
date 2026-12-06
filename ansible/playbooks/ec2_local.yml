@@ -1,0 +1,91 @@
+---
+- name: EC2 with MOCK TFE and enterprise integrations
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  module_defaults:
+    ec2_mock:
+      base: "{{ ec2_state_dir }}"
+      source: "{{ playbook_dir }}/../../terraform/ec2-{{ demo_runtime.ec2_mode | default('mock') }}"
+      request: "{{ ec2_request }}"
+      fault: "{{ ec2_fault | default('none') }}"
+  tasks:
+    - name: Announce evidence boundary
+      ansible.builtin.debug:
+        msg: "REAL Ansible and local Terraform. MOCK TFE, EC2, AD, DNS, CMDB, patching, email and approval. No AWS resources."
+    - name: Validate form and reserve project and user capacity
+      ec2_mock:
+        action: submit
+      register: submitted
+    - name: Refuse replay of a request requiring operator recovery
+      ansible.builtin.assert:
+        that: submitted.record.status in ['provisioning', 'succeeded']
+        fail_msg: Use a new request ID for a new demo. Preserve failed requests for reconciliation.
+    - name: Provision and onboard this request
+      when: submitted.record.status != 'succeeded'
+      block:
+        - name: MOCK TFE creates plan with REAL Terraform
+          ec2_mock:
+            action: plan
+          register: planned
+        - name: Publish exact TFE plan identity
+          ansible.builtin.set_stats:
+            data:
+              ec2_run_id: "{{ planned.record.run_id }}"
+              ec2_workspace_id: "{{ planned.record.workspace_id }}"
+              ec2_configuration_version: "{{ planned.record.configuration_version }}"
+            per_host: false
+            aggregate: false
+        - name: MOCK approval fixture applies only the exact planned run
+          ec2_mock:
+            action: apply
+            run_id: "{{ planned.record.run_id }}"
+        - name: MOCK AD computer object and domain join
+          ec2_mock:
+            action: ad
+        - name: MOCK Infoblox DNS registration
+          ec2_mock:
+            action: dns
+        - name: MOCK ServiceNow CMDB registration with optional timeout after write
+          ec2_mock:
+            action: cmdb
+        - name: MOCK patch and health verification
+          ec2_mock:
+            action: patch
+        - name: Commit allocation and send MOCK success email
+          ec2_mock:
+            action: complete
+      rescue:
+        - name: Record original failure
+          ansible.builtin.set_fact:
+            ec2_failure: "{{ ansible_failed_result.msg | default('Task failed') }}"
+        - name: Reconcile ambiguous CMDB result by request ownership
+          ec2_mock:
+            action: inspect
+          register: reconciled
+        - name: Compensate only integration objects owned by this request
+          ec2_mock:
+            action: cleanup_integrations
+        - name: MOCK TFE destroys only this workspace using REAL Terraform
+          ec2_mock:
+            action: destroy
+        - name: Release reservation and send MOCK failure email after verification
+          ec2_mock:
+            action: close_failed
+        - name: Preserve failed job outcome even when compensation succeeds
+          ansible.builtin.fail:
+            msg: "Provisioning failed and cleanup completed: {{ ec2_failure }}"
+      always:
+        - name: Read durable outcome and residuals
+          ec2_mock:
+            action: inspect
+          register: final_record
+        - name: Publish evidence for AAP artifact handoff
+          ansible.builtin.set_stats:
+            data:
+              ec2_evidence:
+                mode: "{{ final_record.mode }}"
+                request: "{{ final_record.record }}"
+                residuals: "{{ final_record.resources }}"
+            per_host: false
+            aggregate: false

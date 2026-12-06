@@ -1,0 +1,65 @@
+---
+- name: EC2 REAL AAP and TFE, selected infrastructure mode and MOCK enterprise integrations
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      follow_redirects: none
+      timeout: 30
+  pre_tasks:
+    - name: Validate EC2 runtime contract
+      ansible.builtin.import_tasks: tasks/ec2_common.yml
+  tasks:
+    - name: Validate output belongs to approved request
+      ec2_contract:
+        mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+        account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+        region: "{{ demo_runtime.aws.region | default(omit) }}"
+        request: "{{ ec2_request }}"
+        output: "{{ ec2_tf_output }}"
+    - name: MOCK AD join and computer object
+      ansible.builtin.set_stats:
+        data:
+          ec2_mock_state:
+            ad: "MOCK-AD-{{ ec2_request.request_id }}"
+        aggregate: false
+        per_host: false
+    - name: MOCK Infoblox DNS registration after AD
+      ansible.builtin.set_stats:
+        data:
+          ec2_mock_state:
+            ad: "MOCK-AD-{{ ec2_request.request_id }}"
+            dns: "MOCK-DNS-{{ ec2_request.request_id }}"
+        aggregate: false
+        per_host: false
+    - name: Construct mock CMDB record after DNS
+      ansible.builtin.set_fact:
+        ec2_mock_objects:
+          ad: "MOCK-AD-{{ ec2_request.request_id }}"
+          dns: "MOCK-DNS-{{ ec2_request.request_id }}"
+          cmdb: "MOCK-CMDB-{{ ec2_request.request_id }}"
+    - name: Publish committed mock CMDB before timeout injection
+      ansible.builtin.set_stats:
+        data:
+          ec2_mock_state: "{{ ec2_mock_objects }}"
+          ec2_integration_mode: MOCK artifact-backed AD, DNS, CMDB, patching and email
+        aggregate: false
+        per_host: false
+    - name: Inject CMDB timeout AFTER its mock record exists
+      ansible.builtin.fail:
+        msg: MOCK CMDB write committed, then timed out. Resolve by request ID in cleanup.
+      when: ec2_fault | default('none') in ['cmdb_timeout', 'cleanup_failure']
+    - name: MOCK patch, health check and success email
+      ansible.builtin.set_stats:
+        data:
+          ec2_mock_state: "{{ ec2_mock_objects | combine({'patch': 'MOCK-HEALTHY', 'email': 'MOCK-SUCCESS-OUTBOX'}) }}"
+        aggregate: false
+        per_host: false

@@ -41,7 +41,12 @@ def service_contract(service, output=None, network=None):
 
 
 def validate_config(config):
-    require(config.get('provider') == 'no-cloud', 'v0.1 supports only no-cloud')
+    require(config.get('provider') in ['no-cloud', 'aws'], 'Unsupported provider')
+    require(config.get('provider') != 'aws' or config.get('scenario') == 'ec2', 'AWS requires EC2 scenario')
+    if config.get('provider') == 'aws':
+        aws = config.get('aws', {})
+        for key, pattern in [('region', r'[a-z]{2}-[a-z]+-\d'), ('account_id', r'\d{12}'), ('subnet_id', r'subnet-[a-f0-9]+'), ('security_group_id', r'sg-[a-f0-9]+'), ('ami_id', r'ami-[a-f0-9]+'), ('instance_type', r'[a-z0-9]+\.[a-z0-9]+')]:
+            require(bool(re.fullmatch(pattern, aws.get(key, ''))), 'Invalid AWS ' + key)
     require(bool(re.fullmatch(r'[a-z][a-z0-9-]{5,23}', config['prefix'])), 'Use a dedicated 6–24 character prefix')
     require(str(UUID(config['owner_id'])) == config['owner_id'], 'owner_id must be a canonical UUID')
     for key in ['aap', 'tfe']:
@@ -62,6 +67,15 @@ def validate_config(config):
             and not config['tfe']['organisation'].startswith('REPLACE'), 'Specify an existing TFE organisation')
     require(bool(re.fullmatch(r'1\.\d+\.\d+', config['tfe']['terraform_version'])), 'Pin a Terraform 1.x version')
     require(30 <= config['tfe']['poll_timeout'] <= 3600, 'Polling timeout must be 30–3600 seconds')
+    scenario = config.get('scenario', 'network')
+    require(scenario in ['network', 'ec2'], 'scenario must be network or ec2')
+    if scenario == 'ec2':
+        ec2 = config.get('ec2', {})
+        require(set(ec2) == {'request_id', 'hostname', 'owner', 'allow_destroy_on_failure'}, 'Configure the four documented ec2 fields')
+        for key, pattern in [('request_id', r'REQ-[A-Za-z0-9-]{1,40}'), ('hostname', r'[a-z][a-z0-9-]{2,30}'), ('owner', r'[A-Za-z][A-Za-z0-9_-]{1,40}')]:
+            require(isinstance(ec2[key], str) and bool(re.fullmatch(pattern, ec2[key])), 'Invalid EC2 ' + key)
+        require(ec2['allow_destroy_on_failure'] is True, 'Explicitly enable isolated demo compensation')
+        return dict(service={k: v for k, v in ec2.items() if k != 'allow_destroy_on_failure'})
     return service_contract(config['service'])
 
 

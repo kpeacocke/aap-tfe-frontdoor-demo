@@ -10,9 +10,12 @@ def test_yaml_and_hcl_parse():
     for folder in ['bootstrap', 'ansible', 'config', 'tests', 'collections']:
         for path in (ROOT / folder).rglob('*.yml'):
             yaml.safe_load(path.read_text())
-    with (ROOT / 'terraform/no-cloud/main.tf').open() as f:
-        result = hcl2.load(f)
-    assert result['resource'][0].keys() == {'terraform_data'}
+    for path in (ROOT / 'terraform').glob('*/main.tf'):
+        with path.open() as f:
+            result = hcl2.load(f)
+        assert len(result['resource']) == 1
+        expected = 'aws_instance' if path.parent.name == 'ec2-aws' else 'terraform_data'
+        assert result['resource'][0].keys() == {expected}
 
 def test_collection_requirements_match():
     assert (ROOT/'bootstrap/requirements.yml').read_text() == (ROOT/'collections/requirements.yml').read_text()
@@ -47,6 +50,6 @@ def test_only_exact_run_can_be_applied():
 
 def test_failure_edges_cover_approval_and_plan():
     tasks = yaml.safe_load((ROOT/'bootstrap/tasks/configure_aap.yml').read_text())
-    edges = next(t['loop'] for t in tasks if t['name'] == 'Reconcile workflow edges')
+    edges = next(t['vars']['network_edges'] for t in tasks if t['name'] == 'Reconcile workflow edges')
     for node in ['approval', 'terraform_plan', 'terraform_apply']:
         assert next(e for e in edges if e['id'] == node)['failure'] == ['cleanup']

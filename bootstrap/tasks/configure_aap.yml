@@ -1,45 +1,46 @@
 ---
 - name: Ensure dedicated AAP organisation
   awx.awx.organization:
-    name: "{{ resource_name }}"
-    description: "{{ owner_marker }}"
+    name: '{{ resource_name }}'
+    description: '{{ owner_marker }}'
     state: present
 - name: Ensure runtime Terraform credential type
   awx.awx.credential_type:
-    name: "{{ resource_name }}-tfe-type"
-    description: "{{ owner_marker }}"
+    name: '{{ resource_name }}-tfe-type'
+    description: '{{ owner_marker }}'
     kind: cloud
     inputs:
       fields:
-        - id: token
-          type: string
-          label: TFE runtime token
-          secret: true
-      required: [token]
+      - id: token
+        type: string
+        label: TFE runtime token
+        secret: true
+      required:
+      - token
     injectors:
       env:
-        TFE_TOKEN: "{% raw %}{{ token }}{% endraw %}"
+        TFE_TOKEN: '{% raw %}{{ token }}{% endraw %}'
     state: present
 - name: Store runtime token in AAP's encrypted credential store
   awx.awx.credential:
-    name: "{{ resource_name }}-tfe"
-    description: "{{ owner_marker }}"
-    organization: "{{ resource_name }}"
-    credential_type: "{{ resource_name }}-tfe-type"
+    name: '{{ resource_name }}-tfe'
+    description: '{{ owner_marker }}'
+    organization: '{{ resource_name }}'
+    credential_type: '{{ resource_name }}-tfe-type'
     inputs:
-      token: "{{ lookup('env', 'TFE_RUNTIME_TOKEN') }}"
-    update_secrets: "{{ lookup('env', 'ROTATE_RUNTIME_TOKEN') | default('false', true) | bool }}"
+      token: '{{ lookup(''env'', ''TFE_RUNTIME_TOKEN'') }}'
+    update_secrets: '{{ lookup(''env'', ''ROTATE_RUNTIME_TOKEN'') | default(''false'', true) | bool }}'
     state: present
   no_log: true
 - name: Ensure pinned SCM project and wait for sync
   awx.awx.project:
-    name: "{{ resource_name }}"
-    description: "{{ owner_marker }}"
-    organization: "{{ resource_name }}"
+    name: '{{ resource_name }}'
+    description: '{{ owner_marker }}'
+    organization: '{{ resource_name }}'
     scm_type: git
-    scm_url: "{{ cfg.aap.scm_url }}"
-    scm_branch: "{{ cfg.aap.scm_revision }}"
-    credential: "{{ cfg.aap.scm_credential | default(omit, true) }}"
+    scm_url: '{{ cfg.aap.scm_url }}'
+    scm_branch: '{{ cfg.aap.scm_revision }}'
+    credential: '{{ cfg.aap.scm_credential | default(omit, true) }}'
     scm_update_on_launch: false
     scm_clean: true
     wait: true
@@ -47,101 +48,190 @@
     state: present
 - name: Ensure runtime inventory
   awx.awx.inventory:
-    name: "{{ resource_name }}"
-    description: "{{ owner_marker }}"
-    organization: "{{ resource_name }}"
+    name: '{{ resource_name }}'
+    description: '{{ owner_marker }}'
+    organization: '{{ resource_name }}'
     variables:
       demo_runtime:
-        name: "{{ resource_name }}"
-        owner_marker: "{{ owner_marker }}"
-        tfe_address: "{{ cfg.tfe.address }}"
-        tfe_verify_tls: "{{ cfg.tfe.verify_tls }}"
-        tfe_workspace_id: "{{ tfe_workspace.id }}"
-        tfe_poll_timeout: "{{ cfg.tfe.poll_timeout }}"
-        service: "{{ cfg.service }}"
+        name: '{{ resource_name }}'
+        owner_marker: '{{ owner_marker }}'
+        tfe_address: '{{ cfg.tfe.address }}'
+        tfe_verify_tls: '{{ cfg.tfe.verify_tls }}'
+        tfe_workspace_id: '{{ tfe_workspace.id }}'
+        tfe_poll_timeout: '{{ cfg.tfe.poll_timeout }}'
+        service: '{{ cfg.service }}'
+        ec2_mode: "{{ 'aws' if cfg.provider == 'aws' else 'mock' }}"
+        aws: '{{ cfg.aws | default({}) }}'
+        scenario: '{{ cfg.scenario | default(''network'') }}'
+        ec2: '{{ checked_config.service }}'
+        allow_destroy_on_failure: '{{ cfg.ec2.allow_destroy_on_failure | default(false) }}'
     state: present
 - name: Ensure localhost execution target
   awx.awx.host:
     name: localhost
-    description: "{{ owner_marker }}"
-    inventory: "{{ resource_name }}"
+    description: '{{ owner_marker }}'
+    inventory: '{{ resource_name }}'
     variables:
       ansible_connection: local
-      ansible_python_interpreter: "{% raw %}{{ ansible_playbook_python }}{% endraw %}"
+      ansible_python_interpreter: '{% raw %}{{ ansible_playbook_python }}{% endraw %}'
     state: present
 - name: Ensure runtime job templates
   awx.awx.job_template:
-    name: "{{ resource_name }}-{{ item }}"
-    description: "{{ owner_marker }}"
-    organization: "{{ resource_name }}"
-    project: "{{ resource_name }}"
-    inventory: "{{ resource_name }}"
-    playbook: "ansible/playbooks/{{ item }}.yml"
-    execution_environment: "{{ cfg.aap.execution_environment }}"
-    credentials: ["{{ resource_name }}-tfe"]
+    name: '{{ resource_name }}-{{ item }}'
+    description: '{{ owner_marker }}'
+    organization: '{{ resource_name }}'
+    project: '{{ resource_name }}'
+    inventory: '{{ resource_name }}'
+    playbook: ansible/playbooks/{{ item }}.yml
+    execution_environment: '{{ cfg.aap.execution_environment }}'
+    credentials:
+    - '{{ resource_name }}-tfe'
     ask_variables_on_launch: false
     allow_simultaneous: false
     job_type: run
     state: present
-  loop: "{{ job_steps }}"
+  loop: '{{ job_steps }}'
 - name: Ensure serial workflow
   awx.awx.workflow_job_template:
-    name: "{{ resource_name }}"
-    description: "{{ owner_marker }}"
-    organization: "{{ resource_name }}"
-    inventory: "{{ resource_name }}"
+    name: '{{ resource_name }}'
+    description: '{{ owner_marker }}'
+    organization: '{{ resource_name }}'
+    inventory: '{{ resource_name }}'
     allow_simultaneous: false
     ask_variables_on_launch: false
     survey_enabled: true
-    survey_spec:
+    survey_spec: '{{ ec2_survey if cfg.scenario | default(''network'') == ''ec2'' else network_survey }}'
+    state: present
+  vars:
+    network_survey:
       name: Deploy network service
       description: No-cloud demonstration; network configuration is simulated.
       spec:
-        - question_name: Change reference
-          question_description: Audit reference for this execution
-          required: true
-          type: text
-          variable: change_reference
-          min: 3
-          max: 80
-          default: "{{ cfg.service.change_reference }}"
-    state: present
+      - question_name: Change reference
+        question_description: Audit reference for this execution
+        required: true
+        type: text
+        variable: change_reference
+        min: 3
+        max: 80
+        default: '{{ cfg.service.change_reference }}'
+    ec2_survey:
+      name: EC2 on real TFE
+      description: "Real AAP/TFE; EC2={{ cfg.provider }}; mock enterprise integrations. Dedicated empty workspace required."
+      spec:
+      - question_name: Request ID
+        required: true
+        type: text
+        variable: ec2_request_id
+        min: 5
+        max: 44
+        default: '{{ cfg.ec2.request_id | default(''REQ-DEMO'') }}'
+      - question_name: Demo scenario
+        required: true
+        type: multiplechoice
+        variable: ec2_fault
+        choices: 'none
+
+          cmdb_timeout
+
+          cleanup_failure'
+        default: none
 - name: Create job nodes before linking edges
   awx.awx.workflow_job_template_node:
-    identifier: "{{ item }}"
-    workflow_job_template: "{{ resource_name }}"
-    organization: "{{ resource_name }}"
-    lookup_organization: "{{ resource_name }}"
-    unified_job_template: "{{ resource_name }}-{{ item }}"
+    identifier: '{{ item }}'
+    workflow_job_template: '{{ resource_name }}'
+    organization: '{{ resource_name }}'
+    lookup_organization: '{{ resource_name }}'
+    unified_job_template: '{{ resource_name }}-{{ item }}'
     state: present
-  loop: "{{ job_steps }}"
+  loop: '{{ job_steps }}'
 - name: Ensure approval gate
   awx.awx.workflow_job_template_node:
     identifier: approval
-    workflow_job_template: "{{ resource_name }}"
-    organization: "{{ resource_name }}"
+    workflow_job_template: '{{ resource_name }}'
+    organization: '{{ resource_name }}'
     approval_node:
-      name: "{{ resource_name }}-approve"
+      name: '{{ resource_name }}-approve'
       description: Review the exact Terraform run ID in the plan job artifacts.
       timeout: 1800
     state: present
 - name: Reconcile workflow edges
   awx.awx.workflow_job_template_node:
-    identifier: "{{ item.id }}"
-    workflow_job_template: "{{ resource_name }}"
-    organization: "{{ resource_name }}"
-    success_nodes: "{{ item.success }}"
-    failure_nodes: "{{ item.failure }}"
+    identifier: '{{ item.id }}'
+    workflow_job_template: '{{ resource_name }}'
+    organization: '{{ resource_name }}'
+    success_nodes: '{{ item.success }}'
+    failure_nodes: '{{ item.failure }}'
     always_nodes: []
-  loop:
-    - {id: precheck, success: [terraform_plan], failure: []}
-    - {id: terraform_plan, success: [approval], failure: [cleanup]}
-    - {id: approval, success: [terraform_apply], failure: [cleanup]}
-    - {id: terraform_apply, success: [network_change], failure: [cleanup]}
-    - {id: network_change, success: [validation], failure: [cleanup]}
-    - {id: validation, success: [evidence], failure: [cleanup]}
-    - {id: evidence, success: [], failure: []}
-    - {id: cleanup, success: [], failure: []}
+  loop: '{{ ec2_edges if cfg.scenario | default(''network'') == ''ec2'' else network_edges }}'
+  vars:
+    network_edges:
+    - id: precheck
+      success:
+      - terraform_plan
+      failure: []
+    - id: terraform_plan
+      success:
+      - approval
+      failure:
+      - cleanup
+    - id: approval
+      success:
+      - terraform_apply
+      failure:
+      - cleanup
+    - id: terraform_apply
+      success:
+      - network_change
+      failure:
+      - cleanup
+    - id: network_change
+      success:
+      - validation
+      failure:
+      - cleanup
+    - id: validation
+      success:
+      - evidence
+      failure:
+      - cleanup
+    - id: evidence
+      success: []
+      failure: []
+    - id: cleanup
+      success: []
+      failure: []
+    ec2_edges:
+    - id: ec2_precheck
+      success:
+      - ec2_plan
+      failure: []
+    - id: ec2_plan
+      success:
+      - approval
+      failure:
+      - ec2_cleanup
+    - id: approval
+      success:
+      - ec2_apply
+      failure:
+      - ec2_cleanup
+    - id: ec2_apply
+      success:
+      - ec2_onboard
+      failure:
+      - ec2_cleanup
+    - id: ec2_onboard
+      success:
+      - ec2_evidence
+      failure:
+      - ec2_cleanup
+    - id: ec2_evidence
+      success: []
+      failure: []
+    - id: ec2_cleanup
+      success: []
+      failure: []
 - name: Report configured workflow
   ansible.builtin.debug:
-    msg: "Launch '{{ resource_name }}' in AAP. This bootstrap has not launched a run."
+    msg: Launch '{{ resource_name }}' in AAP. This bootstrap has not launched a run.

@@ -1,0 +1,38 @@
+---
+- name: Read dedicated workspace before any run
+  ansible.builtin.uri:
+    url: '{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id
+      }}'
+  register: ws
+  no_log: true
+- name: Verify workspace ownership and remote mode
+  ec2_contract:
+    mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+    account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+    region: "{{ demo_runtime.aws.region | default(omit) }}"
+    request: '{{ ec2_request }}'
+    workspace: '{{ ws.json.data }}'
+    marker: '{{ demo_runtime.owner_marker }}'
+- name: Refuse existing resources or locked workspace
+  ansible.builtin.assert:
+    that:
+    - ws.json.data.attributes['resource-count'] | int == 0
+    - not ws.json.data.attributes.locked
+    fail_msg: This demo requires its dedicated empty workspace. Teardown previous
+      success before relaunch.
+- name: Announce actual execution boundary
+  ansible.builtin.debug:
+    msg: REAL AAP and TFE execution. MOCK EC2, AD, Infoblox, CMDB, patching and email.
+      No AWS credentials needed.
+- name: Inspect previous workspace run if present
+  ansible.builtin.uri:
+    url: '{{ demo_runtime.tfe_address }}/api/v2/runs/{{ ws.json.data.relationships[''current-run''].data.id
+      }}'
+  when: ws.json.data.relationships['current-run'].data is not none
+  register: previous_run
+  no_log: true
+- name: Refuse an outstanding workspace run
+  ansible.builtin.assert:
+    that: previous_run.json.data.attributes.status in ['applied', 'planned_and_finished',
+      'errored', 'canceled', 'discarded']
+  when: ws.json.data.relationships['current-run'].data is not none

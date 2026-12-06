@@ -1,0 +1,13 @@
+---
+- name: Verify EC2 bootstrap contract without remote access
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Load actual bootstrap configuration
+      ansible.builtin.import_tasks: ../bootstrap/tasks/load.yml
+    - name: Verify separate EC2 objects and exact Terraform variables
+      ansible.builtin.assert:
+        that:
+          - resource_name.endswith('-ec2-service')
+          - job_steps == ['ec2_precheck', 'ec2_plan', 'ec2_apply', 'ec2_onboard', 'ec2_evidence', 'ec2_cleanup']
+          - checked_config.service == {'request_id':'REQ-TEST-001', 'hostname':'fin-web-01', 'owner':'alice'}

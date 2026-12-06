@@ -16,11 +16,12 @@ def owned(items, names, marker):
 
 
 def inspect(config, marker, name, aap_get, tfe_get):
+    steps = ['ec2_precheck', 'ec2_plan', 'ec2_apply', 'ec2_onboard', 'ec2_evidence', 'ec2_cleanup'] if config.get('scenario') == 'ec2' else STEPS
     base = config['aap']['host'] + config['aap']['api_prefix'] + 'v2/'
     # Search exact global names to reject collisions rather than silently adopting them.
     expected = {'organizations': [name], 'projects': [name], 'inventories': [name],
                 'credential_types': [name + '-tfe-type'], 'credentials': [name + '-tfe'],
-                'workflow_job_templates': [name], 'job_templates': [name + '-' + step for step in STEPS]}
+                'workflow_job_templates': [name], 'job_templates': [name + '-' + step for step in steps]}
     found = {}
     for endpoint, names in expected.items():
         items = []
@@ -45,7 +46,7 @@ def inspect(config, marker, name, aap_get, tfe_get):
                 raise ValueError('Unexpected inventory child objects; refusing cascade deletion')
     for workflow in found['workflow_job_templates']:
         nodes = aap_get(base + f"workflow_job_templates/{workflow['id']}/workflow_nodes/")
-        if any(node['identifier'] not in STEPS + ['approval'] for node in nodes):
+        if any(node['identifier'] not in steps + ['approval'] for node in nodes):
             raise ValueError('Unexpected workflow nodes')
         jobs = aap_get(base + 'workflow_jobs/?' + urlencode({'workflow_job_template': workflow['id'],
                                                             'status__in': 'new,pending,waiting,running'}))

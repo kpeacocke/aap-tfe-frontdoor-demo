@@ -1,0 +1,18 @@
+---
+- name: Freeze EC2 request from controlled inventory and request ID survey
+  ansible.builtin.set_fact:
+    ec2_request: "{{ demo_runtime.ec2 | combine({'request_id': ec2_request_id | default(demo_runtime.ec2.request_id)}) }}"
+- name: Validate mock EC2 contract
+  ec2_contract:
+    mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+    account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+    region: "{{ demo_runtime.aws.region | default(omit) }}"
+    request: "{{ ec2_request }}"
+- name: Require real TFE bootstrap and bounded fault selection
+  ansible.builtin.assert:
+    that:
+      - demo_runtime.scenario == 'ec2'
+      - demo_runtime.allow_destroy_on_failure | bool
+      - lookup('env', 'TFE_TOKEN') | length > 0
+      - demo_runtime.tfe_workspace_id is match('^ws-[A-Za-z0-9]+$')
+      - ec2_fault | default('none') in ['none', 'cmdb_timeout', 'cleanup_failure']

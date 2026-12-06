@@ -4,11 +4,19 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 ACTION="${1:-help}"
+if [[ "$ACTION" == run ]]; then
+  shift
+  exec "${PYTHON:-python3}" scripts/run_demo.py "$@"
+fi
 PROFILE="${2:-local-demo}"
 CONFIG="${3:-$ROOT/config/demo.yml}"
+# Local EC2 scenarios reuse existing Ansible if available and need no remote credentials.
+if [[ "$ACTION" == ec2 ]]; then
+  exec "${PYTHON:-python3}" scripts/ec2_demo.py "${2:-all}"
+fi
 case "$ACTION" in
   bootstrap|teardown|validate|deps) ;;
-  *) echo "Usage: $0 {bootstrap|teardown|validate|deps} [local-demo|rhpds|customer-sandbox] [config.yml]"; exit 2 ;;
+  *) echo "Usage: $0 {bootstrap|teardown|validate|deps|ec2|run} [local-demo|rhpds|customer-sandbox] [config.yml]"; exit 2 ;;
 esac
 case "$PROFILE" in local-demo|rhpds|customer-sandbox) ;; *) echo 'Unknown profile' >&2; exit 2 ;; esac
 PYTHON="${PYTHON:-python3}"

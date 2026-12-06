@@ -15,3 +15,8 @@ config/*.local.yml
 *.tfplan
 artifacts/
 *.zip
+
+# Local EC2 mock evidence and Terraform state
+.runs/
+
+config/ec2.yml

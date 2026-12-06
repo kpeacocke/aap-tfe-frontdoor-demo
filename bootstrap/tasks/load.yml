@@ -15,9 +15,9 @@
   register: checked_config
 - name: Set exact resource names and ownership marker
   ansible.builtin.set_fact:
-    resource_name: "{{ cfg.prefix }}-network-service"
+    resource_name: "{{ cfg.prefix }}-{{ 'ec2-service' if cfg.scenario | default('network') == 'ec2' else 'network-service' }}"
     owner_marker: "frontdoor-demo:v0.1:{{ cfg.owner_id }}"
-    job_steps: [precheck, terraform_plan, terraform_apply, network_change, validation, evidence, cleanup]
+    job_steps: "{{ ['ec2_precheck', 'ec2_plan', 'ec2_apply', 'ec2_onboard', 'ec2_evidence', 'ec2_cleanup'] if cfg.scenario | default('network') == 'ec2' else ['precheck', 'terraform_plan', 'terraform_apply', 'network_change', 'validation', 'evidence', 'cleanup'] }}"
 - name: Reject unsupported check-mode orchestration
   ansible.builtin.assert:
     that: not ansible_check_mode

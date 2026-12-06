@@ -2,7 +2,46 @@
 
 A portable v0.1 workshop repository: one bootstrap machine configures existing AAP and Terraform Enterprise/HCP Terraform, then leaves the runtime to those platforms.
 
-**Scope:** real platform configuration, Terraform configuration uploads, remote plans/applies, an AAP approval gate and durable job evidence. The sole provider path is **no-cloud**, using Terraform's built-in `terraform_data`. Network configuration is explicitly simulated and stored in AAP artifacts. No AWS resources or network devices are changed. This is a governed workflow demonstration, not production network automation.
+**Scope:** real AAP/TFE orchestration with selectable real AWS EC2 or mock infrastructure. Enterprise integrations remain explicitly mocked. Live AWS mode is implemented but has not been exercised against live platforms.
+
+## Run from credentials
+
+Copy `.env.example` to `.env`, fill in platform addresses/tokens and AWS credentials (or a local AWS profile), then run:
+
+```bash
+./scripts/demo.sh run --check
+./scripts/demo.sh run
+```
+
+For AAP, provide `CONTROLLER_USERNAME` and `CONTROLLER_PASSWORD`, or `CONTROLLER_OAUTH_TOKEN`. Password login creates a write token for the invocation and revokes it on exit; `--check` only checks login without creating a token. Password API authentication must be enabled. A forced process kill can leave a token to revoke manually. Use the HTTPS origin in `AAP_HOST`; `/api/controller/` is the default gateway API prefix, or set `AAP_API_PREFIX=/api/` for an older direct controller.
+
+The launcher loads `.env` automatically as literal data; exported environment values take precedence. It discovers default AWS networking and an Amazon Linux 2023 image, configures the dedicated platforms, and launches AAP. Review the real Terraform plan and approve in AAP. Use `--fault cmdb_timeout` for compensation and `--teardown` to remove the owned demo after success. Each run requires an empty workspace.
+
+**One-time packaging requirement:** the maintainer publishes the code and builds/registers `AAP_EXECUTION_ENVIRONMENT`. The launcher automatically uses the checkout's Git `origin` and exact `HEAD`; users do not enter SCM details in `.env`. Commit and push changes before distribution: an automatically selected revision refuses a dirty checkout, and AAP's project sync verifies that the commit is reachable before launching a workflow. Existing AAP and TFE/HCP Terraform services are required; this command does not install them or obtain licences.
+
+For a downloadable release without `.git`, the maintainer supplies `config/package.json` containing `scm_url` and the full published `scm_revision`. See `config/package.example.json`. Developers may optionally override these using `DEMO_SCM_URL` and `DEMO_SCM_REVISION`; neither is required from a demo user. Explicit release revisions select published code, not uncommitted local edits.
+
+AWS mode copies the resolved AWS credentials into **sensitive variables in the dedicated TFE workspace**; never into generated local configuration or logs. Temporary credentials must remain valid through approval and cleanup; rerunning the launcher refreshes them. This lab convenience does not implement OIDC. `--check` performs reads only against the services, but creates a local ownership/configuration record. It cannot prove provisioning permissions. Retain `.runs/launcher` for repeat runs and teardown.
+
+See [live EC2 setup and boundaries](docs/live-ec2.md). The older network path below remains no-cloud.
+
+
+## EC2 workflow
+
+The repository now includes an executable EC2 success and failure-cleanup
+scenario, alongside the original remote network demo:
+
+```bash
+./scripts/demo.sh ec2 all
+```
+
+This runs **real local Ansible and Terraform**, with **clearly labelled mocks for
+TFE orchestration, AWS EC2 and enterprise integrations**. It needs no platform
+credentials. It verifies success, CMDB timeout after a write, scoped cleanup,
+unchanged replay and incomplete-cleanup recovery. This local path has not run on real AAP/TFE. The bootstrap now also supports
+`scenario: ec2` for a real AAP approval and remote TFE lifecycle, with selectable AWS or mock EC2 and mocked enterprise integrations. Use `config/ec2.yml.example` and the
+[live EC2 setup and access checklist](docs/live-ec2.md).
+See [the EC2 runbook and evidence boundaries](docs/ec2-demo.md).
 
 ## Quick start
 

@@ -1,0 +1,200 @@
+---
+- name: EC2 REAL AAP and TFE, selected infrastructure mode and MOCK enterprise integrations
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      follow_redirects: none
+      timeout: 30
+  pre_tasks:
+    - name: Validate EC2 runtime contract
+      ansible.builtin.import_tasks: tasks/ec2_common.yml
+  tasks:
+    - name: Publish recovery pending before any compensation
+      ansible.builtin.set_stats:
+        data:
+          ec2_evidence:
+            outcome: recovery_pending
+            request: "{{ ec2_request }}"
+            run_id: "{{ ec2_run_id | default('not-created') }}"
+            residuals: "{{ ec2_mock_state | default({}) }}"
+            real: "AAP and TFE; EC2 mode={{ demo_runtime.ec2_mode | default('mock') }}"
+            mocked: "Enterprise integrations; EC2={{ demo_runtime.ec2_mode | default('mock') }}"
+        aggregate: false
+        per_host: false
+    - name: Require tracked run and configuration before cleanup
+      ansible.builtin.assert:
+        that:
+          - ec2_run_id is defined
+          - ec2_configuration_version is defined
+        fail_msg: No tracked run. Inspect TFE manually; no resources will be destroyed.
+    - name: Read originating run
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/runs/{{ ec2_run_id }}"
+      register: origin_run
+      no_log: true
+    - name: Read dedicated workspace
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: cleanup_ws
+      no_log: true
+    - name: Reject foreign workspace, configuration or intervening run
+      ec2_contract:
+        mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+        account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+        region: "{{ demo_runtime.aws.region | default(omit) }}"
+        request: "{{ ec2_request }}"
+        workspace: "{{ cleanup_ws.json.data }}"
+        marker: "{{ demo_runtime.owner_marker }}"
+        run: "{{ origin_run.json.data }}"
+        configuration: "{{ ec2_configuration_version }}"
+    - name: Discard unapproved plan when allowed
+      hashicorp.terraform.run:
+        run_id: "{{ ec2_run_id }}"
+        state: discarded
+        poll: false
+      when: origin_run.json.data.attributes.actions['is-discardable']
+    - name: Cancel in-progress plan when allowed
+      hashicorp.terraform.run:
+        run_id: "{{ ec2_run_id }}"
+        state: canceled
+        poll: false
+      when:
+        - not origin_run.json.data.attributes.actions['is-discardable']
+        - origin_run.json.data.attributes.actions['is-cancelable']
+    - name: Wait for originating run to stop before deciding on destruction
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/runs/{{ ec2_run_id }}"
+      register: stopped
+      until: stopped.json.data.attributes.status in ['applied', 'planned_and_finished', 'discarded', 'canceled', 'errored']
+      retries: "{{ (demo_runtime.tfe_poll_timeout | int / 5) | int }}"
+      delay: 5
+      no_log: true
+    - name: Read current resource count
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: resources_ws
+      no_log: true
+    - name: Recheck ownership after polling
+      ec2_contract:
+        mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+        account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+        region: "{{ demo_runtime.aws.region | default(omit) }}"
+        request: "{{ ec2_request }}"
+        workspace: "{{ resources_ws.json.data }}"
+        marker: "{{ demo_runtime.owner_marker }}"
+        run: "{{ stopped.json.data }}"
+        configuration: "{{ ec2_configuration_version }}"
+    - name: Inspect applied output before destroying any state
+      when: resources_ws.json.data.attributes['resource-count'] | int > 0
+      block:
+        - name: Allow automatic compensation only for the observed applied run
+          ansible.builtin.assert:
+            that:
+              - stopped.json.data.attributes.status == 'applied'
+              - resources_ws.json.data.attributes['resource-count'] | int == 1
+            fail_msg: Partial/unknown apply or unexpected resources require manual recovery.
+        - name: Read output from current state
+          hashicorp.terraform.output:
+            workspace_id: "{{ demo_runtime.tfe_workspace_id }}"
+            name: ec2_service
+          register: cleanup_output
+        - name: Verify request identity and explicit mock flag
+          ec2_contract:
+            mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+            account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+            region: "{{ demo_runtime.aws.region | default(omit) }}"
+            request: "{{ ec2_request }}"
+            output: "{{ cleanup_output.output.value }}"
+        - name: Demonstrate integration cleanup failure without destroying infrastructure
+          ansible.builtin.fail:
+            msg: MOCK DNS cleanup failed. Keep resources and recovery_pending evidence.
+          when: ec2_fault | default('none') == 'cleanup_failure'
+        - name: Reconcile and compensate mock integration records
+          ansible.builtin.set_stats:
+            data:
+              ec2_mock_state: {}
+              ec2_mock_cleanup: MOCK CMDB lookup by request ID followed by owned CMDB, DNS and AD deletion
+            aggregate: false
+            per_host: false
+        - name: Create explicit destroy run in dedicated demo workspace
+          hashicorp.terraform.run:
+            workspace_id: "{{ demo_runtime.tfe_workspace_id }}"
+            configuration_version: "{{ ec2_configuration_version }}"
+            is_destroy: true
+            auto_apply: false
+            run_message: "{{ demo_runtime.owner_marker }} compensation {{ ec2_request.request_id }}"
+            poll: false
+          register: destroy_run
+        - name: Preserve destroy run identity for operator recovery
+          ansible.builtin.set_stats:
+            data:
+              ec2_destroy_run_id: "{{ destroy_run.id }}"
+            aggregate: false
+            per_host: false
+        - name: Wait for destroy plan
+          ansible.builtin.uri:
+            url: "{{ demo_runtime.tfe_address }}/api/v2/runs/{{ destroy_run.id }}"
+          register: destroy_poll
+          until: destroy_poll.json.data.attributes.actions['is-confirmable'] or destroy_poll.json.data.attributes.status in ['planned_and_finished', 'errored', 'discarded', 'canceled', 'policy_soft_failed']
+          retries: "{{ (demo_runtime.tfe_poll_timeout | int / 5) | int }}"
+          delay: 5
+          no_log: true
+        - name: Verify destroy identity and allowed plan status
+          ansible.builtin.assert:
+            that:
+              - destroy_poll.json.data.relationships.workspace.data.id == demo_runtime.tfe_workspace_id
+              - destroy_poll.json.data.relationships['configuration-version'].data.id == ec2_configuration_version
+              - destroy_poll.json.data.attributes['is-destroy']
+              - destroy_poll.json.data.attributes.actions['is-confirmable'] or destroy_poll.json.data.attributes.status == 'planned_and_finished'
+        - name: Recheck no intervening run before applying destruction
+          ansible.builtin.uri:
+            url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+          register: destroy_ws
+          no_log: true
+        - name: Refuse intervening run or ownership changes
+          ansible.builtin.assert:
+            that:
+              - destroy_ws.json.data.attributes.description == demo_runtime.owner_marker
+              - destroy_ws.json.data.relationships['current-run'].data.id == destroy_run.id
+        - name: Apply only this pre-authorised compensation run
+          hashicorp.terraform.run:
+            run_id: "{{ destroy_run.id }}"
+            state: applied
+            poll: true
+            poll_timeout: "{{ demo_runtime.tfe_poll_timeout }}"
+          when: destroy_poll.json.data.attributes.actions['is-confirmable']
+    - name: Verify final workspace is empty
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: empty_ws
+      until: empty_ws.json.data.attributes['resource-count'] | int == 0
+      retries: 6
+      delay: 5
+      no_log: true
+    - name: Publish verified failure-cleanup result
+      ansible.builtin.set_stats:
+        data:
+          ec2_evidence:
+            outcome: failed_cleaned
+            request: "{{ ec2_request }}"
+            run_id: "{{ ec2_run_id }}"
+            destroy_run_id: "{{ destroy_run.id | default('not-required') }}"
+            residuals: {}
+            resource_count: 0
+            email: MOCK failure notification
+            real: "AAP and TFE; EC2 mode={{ demo_runtime.ec2_mode | default('mock') }}"
+            mocked: "Enterprise integrations; EC2={{ demo_runtime.ec2_mode | default('mock') }}"
+        aggregate: false
+        per_host: false
+    - name: Keep failed provisioning visible as failed workflow
+      ansible.builtin.fail:
+        msg: Original provisioning or approval failed. Cleanup verified, no resources remain.

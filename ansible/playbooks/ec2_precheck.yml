@@ -1,0 +1,52 @@
+---
+- name: EC2 REAL AAP and TFE, selected infrastructure mode and MOCK enterprise integrations
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      follow_redirects: none
+      timeout: 30
+  pre_tasks:
+    - name: Validate EC2 runtime contract
+      ansible.builtin.import_tasks: tasks/ec2_common.yml
+  tasks:
+    - name: Read dedicated workspace before any run
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/workspaces/{{ demo_runtime.tfe_workspace_id }}"
+      register: ws
+      no_log: true
+    - name: Verify workspace ownership and remote mode
+      ec2_contract:
+        mode: "{{ demo_runtime.ec2_mode | default('mock') }}"
+        account_id: "{{ demo_runtime.aws.account_id | default(omit) }}"
+        region: "{{ demo_runtime.aws.region | default(omit) }}"
+        request: "{{ ec2_request }}"
+        workspace: "{{ ws.json.data }}"
+        marker: "{{ demo_runtime.owner_marker }}"
+    - name: Refuse existing resources or locked workspace
+      ansible.builtin.assert:
+        that:
+          - ws.json.data.attributes['resource-count'] | int == 0
+          - not ws.json.data.attributes.locked
+        fail_msg: This demo requires its dedicated empty workspace. Teardown previous success before relaunch.
+    - name: Announce actual execution boundary
+      ansible.builtin.debug:
+        msg: "REAL AAP/TFE. EC2 mode={{ demo_runtime.ec2_mode | default('mock') }}. MOCK AD, DNS, CMDB, patching and email."
+    - name: Inspect previous workspace run if present
+      ansible.builtin.uri:
+        url: "{{ demo_runtime.tfe_address }}/api/v2/runs/{{ ws.json.data.relationships['current-run'].data.id }}"
+      when: ws.json.data.relationships['current-run'].data is not none
+      register: previous_run
+      no_log: true
+    - name: Refuse an outstanding workspace run
+      ansible.builtin.assert:
+        that: previous_run.json.data.attributes.status in ['applied', 'planned_and_finished', 'errored', 'canceled', 'discarded']
+      when: ws.json.data.relationships['current-run'].data is not none

@@ -1,0 +1,43 @@
+---
+- name: EC2 REAL AAP and TFE, selected infrastructure mode and MOCK enterprise integrations
+  hosts: localhost
+  gather_facts: false
+  module_defaults:
+    group/hashicorp.terraform.terraform:
+      tfe_address: "{{ demo_runtime.tfe_address }}"
+      tfe_verify_tls: "{{ demo_runtime.tfe_verify_tls }}"
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ lookup('env', 'TFE_TOKEN') }}"
+        Content-Type: application/vnd.api+json
+      validate_certs: "{{ demo_runtime.tfe_verify_tls }}"
+      unredirected_headers: [Authorization]
+      follow_redirects: none
+      timeout: 30
+  pre_tasks:
+    - name: Validate EC2 runtime contract
+      ansible.builtin.import_tasks: tasks/ec2_common.yml
+  tasks:
+    - name: Require all mock integration outputs
+      ansible.builtin.assert:
+        that:
+          - ec2_mock_state.ad is defined
+          - ec2_mock_state.dns is defined
+          - ec2_mock_state.cmdb is defined
+          - ec2_mock_state.patch == 'MOCK-HEALTHY'
+          - ec2_mock_state.email == 'MOCK-SUCCESS-OUTBOX'
+    - name: Publish observed remote evidence
+      ansible.builtin.set_stats:
+        data:
+          ec2_evidence:
+            outcome: succeeded
+            request: "{{ ec2_request }}"
+            workspace_id: "{{ demo_runtime.tfe_workspace_id }}"
+            run_id: "{{ ec2_run_id }}"
+            configuration_version: "{{ ec2_configuration_version }}"
+            terraform_output: "{{ ec2_tf_output }}"
+            integrations: "{{ ec2_mock_state }}"
+            real: "AAP workflow and TFE execution; EC2 mode={{ demo_runtime.ec2_mode | default('mock') }}"
+            mocked: "AD, DNS, CMDB, patching and email; EC2={{ demo_runtime.ec2_mode | default('mock') }}"
+        aggregate: false
+        per_host: false

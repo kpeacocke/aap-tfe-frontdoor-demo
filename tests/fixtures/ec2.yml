@@ -1,0 +1,16 @@
+demo:
+  prefix: local-fixture
+  owner_id: 00000000-0000-4000-8000-000000000001
+  aap:
+    host: https://aap.invalid
+    scm_url: https://git.invalid/example/demo.git
+    scm_revision: '0000000000000000000000000000000000000001'
+    execution_environment: fixture-ee
+  tfe:
+    organisation: fixture-org
+  scenario: ec2
+  ec2:
+    request_id: REQ-TEST-001
+    hostname: fin-web-01
+    owner: alice
+    allow_destroy_on_failure: true

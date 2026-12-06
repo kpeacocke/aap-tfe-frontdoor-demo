@@ -29,4 +29,28 @@
     sensitive: false
     description: "{{ owner_marker }}"
     state: present
-  loop: "{{ cfg.service | dict2items }}"
+  loop: "{{ checked_config.service | dict2items }}"
+
+- name: Configure live AWS inputs for the dedicated workspace
+  hashicorp.terraform.variable:
+    workspace_id: "{{ tfe_workspace.id }}"
+    key: "{{ item.key }}"
+    value: "{{ item.value }}"
+    category: terraform
+    hcl: false
+    sensitive: false
+    state: present
+  loop: "{{ cfg.aws | default({}) | dict2items }}"
+  when: cfg.provider == 'aws'
+- name: Supply AWS credentials only to the dedicated remote workspace
+  hashicorp.terraform.variable:
+    workspace_id: "{{ tfe_workspace.id }}"
+    key: "{{ item }}"
+    value: "{{ lookup('env', item) }}"
+    category: env
+    hcl: false
+    sensitive: true
+    state: "{{ 'present' if lookup('env', item) | length > 0 else 'absent' }}"
+  loop: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN]
+  when: cfg.provider == 'aws'
+  no_log: true
