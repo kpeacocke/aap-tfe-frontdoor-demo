@@ -13,7 +13,7 @@ platform until the live acceptance sequence below passes.
 
 Use `.env.example` and `./scripts/demo.sh run`. This creates platform objects and queues a workflow; it pauses for the presenter's approval in AAP. `run --fault cmdb_timeout` injects a mock integration failure after the real EC2 apply and attempts real Terraform destruction. `run --teardown` refreshes lab credentials through bootstrap and removes the owned deployment. The original failed workflow remains failed even when compensation succeeds; inspect its evidence to distinguish successful cleanup from recovery pending.
 
-Required AWS permissions include STS identity, EC2 describe, instance launch/tag/terminate and related EBS operations. Default image discovery also needs SSM GetParameter. Supply explicit AMI/subnet/security-group settings when defaults are absent. Existing network resources are not created or deleted. The supplied credentials are stored as sensitive TFE workspace variables; temporary sessions must remain valid through cleanup. No AWS credentials are injected into AAP jobs. No SSH, guest configuration, or Windows functionality is claimed.
+Required AWS permissions include STS identity, EC2 describe, instance launch/tag/terminate and related EBS operations. Default image discovery also needs SSM GetParameter. Without an explicit subnet, Terraform creates an isolated VPC, subnet and security group alongside the instance. The supplied AWS identity also needs VPC/subnet/security-group create, tag, describe and delete permissions. No default VPC is required. Explicitly supplied networking is reused and never deleted. Existing network resources are not changed or deleted. The managed demo network has no internet gateway, NAT gateway, public IP, ingress or egress rules. The supplied credentials are stored as sensitive TFE workspace variables; temporary sessions must remain valid through cleanup. No AWS credentials are injected into AAP jobs. No SSH, guest configuration, or Windows functionality is claimed.
 
 The package maintainer must publish this exact revision and build/register the execution environment once. All platform endpoints require trusted HTTPS. AAP bootstrap needs lab administrator rights; TFE needs project/workspace creation and remote-run rights. A single TFE user token can bootstrap and run in a disposable lab; a separate runtime identity can be supplied.
 
@@ -77,8 +77,7 @@ when compensation succeeds, preserving the failed provisioning outcome.
   objects, patch result and email outbox are synthetic AAP workflow artifacts.
   These are not external API calls, persistent enterprise records or a quota service.
 - **Success:** `ec2_evidence.outcome=succeeded`, exact run/configuration IDs, mock
-  or real EC2 output and mock success notification. The dedicated workspace retains one
-  Terraform resource for inspection.
+  or real EC2 output and mock success notification. The dedicated workspace retains one resource with existing networking, or four with the managed network, for inspection.
 - **CMDB timeout:** onboarding publishes the mock CMDB object before failing.
   Cleanup verifies originating run/workspace/configuration, checks current output
   against this request, compensates mock records and starts an explicit TFE
@@ -117,7 +116,7 @@ run refusal. Local tests cannot establish those platform behaviors.
 
 ## Later access to replace the mocks
 
-The real AWS adapter now exists in `terraform/ec2-aws`, with account/region/request guards and a single owned EC2 resource. It defaults to Amazon Linux 2023 with no public IP, using existing subnet/security group resources; it does not demonstrate Windows domain join. Enterprise adapters still need implementation and contract tests. Live platform acceptance remains outstanding.
+The real AWS adapter now exists in `terraform/ec2-aws`, with account/region/request guards and an owned EC2 instance and, by default, three owned network resources. It defaults to Amazon Linux 2023 with no public IP, using its own isolated network by default or explicitly selected existing networking; it does not demonstrate Windows domain join. Enterprise adapters still need implementation and contract tests. Live platform acceptance remains outstanding.
 
 - **AWS:** isolated sandbox account, region, scoped role for Terraform plan/apply/
   destroy and describe/tag operations on the agreed EC2 resources; approved AMI,

@@ -45,8 +45,15 @@ def validate_config(config):
     require(config.get('provider') != 'aws' or config.get('scenario') == 'ec2', 'AWS requires EC2 scenario')
     if config.get('provider') == 'aws':
         aws = config.get('aws', {})
-        for key, pattern in [('region', r'[a-z]{2}-[a-z]+-\d'), ('account_id', r'\d{12}'), ('subnet_id', r'subnet-[a-f0-9]+'), ('security_group_id', r'sg-[a-f0-9]+'), ('ami_id', r'ami-[a-f0-9]+'), ('instance_type', r'[a-z0-9]+\.[a-z0-9]+')]:
+        for key, pattern in [('region', r'[a-z]{2}-[a-z]+-\d'), ('account_id', r'\d{12}'), ('ami_id', r'ami-[a-f0-9]+'), ('instance_type', r'[a-z0-9]+\.[a-z0-9]+')]:
             require(bool(re.fullmatch(pattern, aws.get(key, ''))), 'Invalid AWS ' + key)
+        require(aws.get('create_network', 'false') in ['true', 'false'], 'Invalid AWS create_network')
+        for key, pattern in [('subnet_id', r'subnet-[a-f0-9]+'), ('security_group_id', r'sg-[a-f0-9]+')]:
+            if aws.get('create_network') == 'true':
+                require(not aws.get(key), 'Managed network cannot also use existing ' + key)
+            else:
+                require(bool(re.fullmatch(pattern, aws.get(key, ''))), 'Invalid AWS ' + key)
+
     require(bool(re.fullmatch(r'[a-z][a-z0-9-]{5,23}', config['prefix'])), 'Use a dedicated 6–24 character prefix')
     require(str(UUID(config['owner_id'])) == config['owner_id'], 'owner_id must be a canonical UUID')
     for key in ['aap', 'tfe']:

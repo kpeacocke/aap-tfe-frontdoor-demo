@@ -100,7 +100,7 @@
           ansible.builtin.assert:
             that:
               - stopped.json.data.attributes.status == 'applied'
-              - resources_ws.json.data.attributes['resource-count'] | int == 1
+              - resources_ws.json.data.attributes['resource-count'] | int == (4 if demo_runtime.ec2_mode | default('mock') == 'aws' and demo_runtime.aws.create_network | default('false') == 'true' else 1)
             fail_msg: Partial/unknown apply or unexpected resources require manual recovery.
         - name: Read output from current state
           hashicorp.terraform.output:

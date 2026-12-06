@@ -169,23 +169,25 @@ def configuration(env, state):
         if env['AWS_REGION'] == 'us-east':
             raise ValueError('Use AWS_REGION=us-east-1 (Virginia) or us-east-2 (Ohio)')
         identity = aws(env, 'sts', 'get-caller-identity')
-        subnet = env.get('AWS_SUBNET_ID')
-        if not subnet:
-            subnets = aws(env, 'ec2', 'describe-subnets', '--filters', 'Name=default-for-az,Values=true')['Subnets']
-            if not subnets:
-                raise ValueError('No default subnet exists: set AWS_SUBNET_ID and AWS_SECURITY_GROUP_ID')
-            subnet = sorted(subnets, key=lambda x: x['SubnetId'])[0]['SubnetId']
-        subnet_info = aws(env, 'ec2', 'describe-subnets', '--subnet-ids', subnet)['Subnets'][0]
-        sg = env.get('AWS_SECURITY_GROUP_ID')
-        if not sg:
-            sg = aws(env, 'ec2', 'describe-security-groups', '--filters',
-                     'Name=vpc-id,Values=' + subnet_info['VpcId'], 'Name=group-name,Values=default')['SecurityGroups'][0]['GroupId']
-        group = aws(env, 'ec2', 'describe-security-groups', '--group-ids', sg)['SecurityGroups'][0]
-        if group['VpcId'] != subnet_info['VpcId']:
-            raise ValueError('Subnet and security group must belong to the same VPC')
+        subnet = env.get('AWS_SUBNET_ID', '')
+        sg = env.get('AWS_SECURITY_GROUP_ID', '')
+        if sg and not subnet:
+            raise ValueError('AWS_SECURITY_GROUP_ID requires AWS_SUBNET_ID; omit both for an isolated demo network')
+        create_network = not subnet
+        if subnet:
+            subnet_info = aws(env, 'ec2', 'describe-subnets', '--subnet-ids', subnet)['Subnets'][0]
+            if not sg:
+                groups = aws(env, 'ec2', 'describe-security-groups', '--filters',
+                             'Name=vpc-id,Values=' + subnet_info['VpcId'], 'Name=group-name,Values=default')['SecurityGroups']
+                if not groups:
+                    raise ValueError('No default security group in the selected VPC; set AWS_SECURITY_GROUP_ID')
+                sg = groups[0]['GroupId']
+            group = aws(env, 'ec2', 'describe-security-groups', '--group-ids', sg)['SecurityGroups'][0]
+            if group['VpcId'] != subnet_info['VpcId']:
+                raise ValueError('Subnet and security group must belong to the same VPC')
         ami = env.get('AWS_AMI_ID') or aws(env, 'ssm', 'get-parameter', '--name',
               '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64')['Parameter']['Value']
-        cfg['aws'] = {'region': env['AWS_REGION'], 'account_id': identity['Account'], 'subnet_id': subnet,
+        cfg['aws'] = {'create_network': 'true' if create_network else 'false', 'region': env['AWS_REGION'], 'account_id': identity['Account'], 'subnet_id': subnet,
                       'security_group_id': sg, 'ami_id': ami, 'instance_type': env.get('AWS_INSTANCE_TYPE', 't3.micro')}
         # Resolve profile/SSO credentials locally; never write them to generated config.
         if not env.get('AWS_ACCESS_KEY_ID'):

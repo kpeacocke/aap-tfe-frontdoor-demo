@@ -13,9 +13,8 @@ def test_yaml_and_hcl_parse():
     for path in (ROOT / 'terraform').glob('*/main.tf'):
         with path.open() as f:
             result = hcl2.load(f)
-        assert len(result['resource']) == 1
-        expected = 'aws_instance' if path.parent.name == 'ec2-aws' else 'terraform_data'
-        assert result['resource'][0].keys() == {expected}
+        expected = {'aws_instance', 'aws_vpc', 'aws_subnet', 'aws_security_group'} if path.parent.name == 'ec2-aws' else {'terraform_data'}
+        assert {key for resource in result['resource'] for key in resource} == expected
 
 def test_collection_requirements_match():
     assert (ROOT/'bootstrap/requirements.yml').read_text() == (ROOT/'collections/requirements.yml').read_text()

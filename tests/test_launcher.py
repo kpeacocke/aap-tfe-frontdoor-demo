@@ -134,3 +134,49 @@ def test_source_settings_reports_packaging_not_missing_credentials(tmp_path):
 def test_source_settings_rejects_embedded_git_password(tmp_path):
     with pytest.raises(ValueError,match='without embedded credentials'):
         launcher.source_settings({'DEMO_SCM_URL':'https://user:secret@github.com/example/demo.git','DEMO_SCM_REVISION':'a'*40},tmp_path)
+
+
+def aws_launcher_env():
+    return {'AAP_HOST':'https://aap.example.com','TFE_ORGANISATION':'demo',
+            'DEMO_SCM_URL':'https://github.com/example/demo.git','DEMO_SCM_REVISION':'a'*40,
+            'AAP_EXECUTION_ENVIRONMENT':'demo-ee','AWS_ACCESS_KEY_ID':'test-key',
+            'AWS_SECRET_ACCESS_KEY':'test-secret','AWS_AMI_ID':'ami-0123456789abcdef0'}
+
+
+def test_aws_without_default_vpc_uses_managed_network(monkeypatch):
+    calls=[]
+    def fake_aws(env,*args):
+        calls.append(args)
+        if args==('sts','get-caller-identity'):return {'Account':'123456789012'}
+        raise AssertionError('No existing network discovery should be needed: '+str(args))
+    monkeypatch.setattr(launcher,'aws',fake_aws)
+    cfg=launcher.configuration(aws_launcher_env(),{'owner_id':'12345678-1234-1234-1234-123456789012'})
+    assert cfg['aws']['create_network']=='true'
+    assert cfg['aws']['subnet_id']==cfg['aws']['security_group_id']==''
+    from demo_contract import validate_config
+    validate_config(cfg)
+    assert calls==[('sts','get-caller-identity')]
+
+
+def test_explicit_network_is_reused_and_vpc_match_checked(monkeypatch):
+    env=aws_launcher_env();env.update(AWS_SUBNET_ID='subnet-123abc',AWS_SECURITY_GROUP_ID='sg-123abc')
+    def fake_aws(env,*args):
+        if args[0]=='sts':return {'Account':'123456789012'}
+        if args[1]=='describe-subnets':return {'Subnets':[{'VpcId':'vpc-123'}]}
+        return {'SecurityGroups':[{'VpcId':'vpc-123'}]}
+    monkeypatch.setattr(launcher,'aws',fake_aws)
+    cfg=launcher.configuration(env,{'owner_id':'12345678-1234-1234-1234-123456789012'})
+    assert cfg['aws']['create_network']=='false'
+    assert cfg['aws']['subnet_id']=='subnet-123abc'
+    from demo_contract import validate_config
+    validate_config(cfg)
+    cfg['aws']['create_network']='true'
+    with pytest.raises(ValueError,match='Managed network'):
+        validate_config(cfg)
+
+
+def test_security_group_without_subnet_is_rejected(monkeypatch):
+    monkeypatch.setattr(launcher,'aws',lambda *args:{'Account':'123456789012'})
+    env=aws_launcher_env();env['AWS_SECURITY_GROUP_ID']='sg-123abc'
+    with pytest.raises(ValueError,match='requires AWS_SUBNET_ID'):
+        launcher.configuration(env,{'owner_id':'12345678-1234-1234-1234-123456789012'})

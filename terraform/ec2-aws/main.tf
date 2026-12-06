@@ -16,16 +16,49 @@ variable "ami_id" { type = string }
 variable "subnet_id" { type = string }
 variable "security_group_id" { type = string }
 variable "instance_type" { type = string }
+variable "create_network" {
+  type    = bool
+  default = false
+}
 provider "aws" {
   region              = var.region
   allowed_account_ids = [var.account_id]
 }
-# One real instance; existing subnet/SG are never owned or destroyed by this demo.
+# The default launcher path owns an isolated network in this same workspace.
+# Existing explicitly selected network resources are never owned or destroyed.
+locals {
+  demo_tags = {
+    RequestId = var.request_id
+    Owner     = var.owner
+    ManagedBy = "aap-ec2-demo"
+  }
+}
+resource "aws_vpc" "demo" {
+  count      = var.create_network ? 1 : 0
+  cidr_block = "10.78.0.0/24"
+  tags       = merge(local.demo_tags, { Name = "${var.hostname}-vpc" })
+}
+resource "aws_subnet" "demo" {
+  count                   = var.create_network ? 1 : 0
+  vpc_id                  = aws_vpc.demo[0].id
+  cidr_block              = "10.78.0.0/26"
+  map_public_ip_on_launch = false
+  tags                    = merge(local.demo_tags, { Name = "${var.hostname}-subnet" })
+}
+resource "aws_security_group" "demo" {
+  count       = var.create_network ? 1 : 0
+  name_prefix = "ec2-demo-"
+  description = "Isolated EC2 workflow demo; enterprise integrations are mocked"
+  vpc_id      = aws_vpc.demo[0].id
+  ingress     = []
+  egress      = []
+  tags        = local.demo_tags
+}
 resource "aws_instance" "ec2" {
   ami                         = var.ami_id
   instance_type               = var.instance_type
-  subnet_id                   = var.subnet_id
-  vpc_security_group_ids      = [var.security_group_id]
+  subnet_id                   = var.create_network ? aws_subnet.demo[0].id : var.subnet_id
+  vpc_security_group_ids      = [var.create_network ? aws_security_group.demo[0].id : var.security_group_id]
   associate_public_ip_address = false
   metadata_options {
     http_tokens = "required"
