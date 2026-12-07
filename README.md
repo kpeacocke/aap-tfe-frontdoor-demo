@@ -25,7 +25,6 @@ AWS mode copies the resolved AWS credentials into **sensitive variables in the d
 
 See [live EC2 setup and boundaries](docs/live-ec2.md). The older network path below remains no-cloud.
 
-
 ## EC2 workflow
 
 The repository now includes an executable EC2 success and failure-cleanup
@@ -77,6 +76,8 @@ Requirements: Bash, Git, Python 3.11–3.13 with venv support, package/collectio
 
 The wrapper creates `.venv`, installs pinned Python dependencies and collections, then runs `bootstrap/bootstrap.yml`. It never launches the demo automatically. Profiles are connection/default presets, not lab provisioning integrations.
 
+VS Code workspace settings associate `config/profiles/*.yml` with the local demo profile schema instead of SchemaStore's unrelated cfgd Profile schema. Profiles use `demo_defaults`; the merged settings are validated by `demo_contract` during bootstrap.
+
 For an EE build, on a machine with Ansible Builder 3 and Podman:
 
 ```bash
@@ -122,6 +123,18 @@ PYTHON=python3.13 ./scripts/demo.sh validate
 ```
 
 Validation checks YAML/HCL, shell syntax, actual installed collection argument schemas, all playbook syntax, ownership guards and invalid requests. With Terraform installed it also runs native format/init/validate. The local lifecycle test uses real local Terraform, separate Ansible processes for network/validation/evidence, and a no-change second plan before destroy. It does not emulate successful remote AAP/TFE deployment.
+
+Pytest loads the bundled modules through `tests/conftest.py`; VS Code and `mypy.ini` use the same `library` and `scripts` import roots. Workspace settings enable workspace-wide strict Pylance analysis and run mypy with the project's `.venv`. All first-party functions are annotated, and mypy checks their bodies. Development dependencies include PyYAML stubs. Ansible's unstubbed dynamic module interfaces are typed at the dependency boundary; narrow import/signature exemptions cover only Ansible and the pinned HCL parser, not first-party logic. `pyproject.toml` keeps Black and Ruff consistent with the existing 79-column, Python 3.11-compatible style. Generated virtual environments, downloaded collections and run artifacts are excluded from linting. With the tools installed, run:
+
+```sh
+black --check .
+ruff check .
+flake8
+mypy --python-executable .venv/bin/python
+.venv/bin/python -m pytest -q tests
+```
+
+SonarQube for IDE checks the first-party Python files. Orchestration, ownership inspection and scenario validation use focused helpers to stay within its cognitive-complexity limit without disabling rules. Environment assignments are parsed as literal data without a backtracking assignment regex. Keep private `.env` files and downloaded/generated content out of scans.
 
 See [validation evidence](docs/validation.md) for what was actually run and the live acceptance checklist. Live bootstrap idempotency, gateway compatibility, remote approval and teardown remain acceptance tests for your target instances.
 

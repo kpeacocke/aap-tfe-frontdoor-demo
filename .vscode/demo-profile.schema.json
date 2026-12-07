@@ -1,0 +1,14 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Frontdoor demo profile",
+    "description": "Ansible variable presets merged with operator configuration and validated by demo_contract.",
+    "type": "object",
+    "required": ["demo_defaults"],
+    "additionalProperties": false,
+    "properties": {
+        "demo_defaults": {
+            "type": "object",
+            "description": "Default settings; operator configuration overrides these recursively."
+        }
+    }
+}

@@ -1,0 +1,27 @@
+{
+    "cSpell.words": [
+        "applyable",
+        "authorise",
+        "authorised",
+        "cfgd",
+        "CMDB",
+        "discardable",
+        "endraw",
+        "frontdoor",
+        "Infoblox",
+        "multiplechoice",
+        "organisation",
+        "organisations",
+        "Precheck",
+        "rhpds",
+        "unredirected",
+        "URLPATTERN"
+    ],
+    "yaml.schemas": {
+        ".vscode/demo-profile.schema.json": ["config/profiles/*.yml"]
+    },
+    "python.analysis.extraPaths": ["library", "scripts"],
+    "python.analysis.typeCheckingMode": "strict",
+    "python.analysis.diagnosticMode": "workspace",
+    "mypy-type-checker.interpreter": ["${workspaceFolder}/.venv/bin/python"]
+}
