@@ -11,6 +11,7 @@ variable "request_id" { type = string }
 variable "hostname" { type = string }
 variable "owner" { type = string }
 variable "region" { type = string }
+variable "availability_zone" { type = string }
 variable "account_id" { type = string }
 variable "ami_id" { type = string }
 variable "subnet_id" { type = string }
@@ -41,6 +42,7 @@ resource "aws_vpc" "demo" {
 resource "aws_subnet" "demo" {
   count                   = var.create_network ? 1 : 0
   vpc_id                  = aws_vpc.demo[0].id
+  availability_zone       = var.availability_zone
   cidr_block              = "10.78.0.0/26"
   map_public_ip_on_launch = false
   tags                    = merge(local.demo_tags, { Name = "${var.hostname}-subnet" })

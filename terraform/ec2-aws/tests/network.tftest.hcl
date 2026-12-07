@@ -4,6 +4,7 @@ variables {
   hostname          = "demo-web"
   owner             = "demo-user"
   region            = "us-east-1"
+  availability_zone = "us-east-1a"
   account_id        = "123456789012"
   ami_id            = "ami-0123456789abcdef0"
   instance_type     = "t3.micro"
@@ -16,7 +17,7 @@ run "managed_network" {
     create_network = true
   }
   assert {
-    condition     = length(aws_vpc.demo) == 1 && length(aws_subnet.demo) == 1 && length(aws_security_group.demo) == 1
+    condition     = aws_subnet.demo[0].availability_zone == var.availability_zone && length(aws_vpc.demo) == 1 && length(aws_subnet.demo) == 1 && length(aws_security_group.demo) == 1
     error_message = "The demo must plan its own network without a default VPC."
   }
   assert {

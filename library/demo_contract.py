@@ -47,6 +47,7 @@ def validate_config(config):
         aws = config.get('aws', {})
         for key, pattern in [('region', r'[a-z]{2}-[a-z]+-\d'), ('account_id', r'\d{12}'), ('ami_id', r'ami-[a-f0-9]+'), ('instance_type', r'[a-z0-9]+\.[a-z0-9]+')]:
             require(bool(re.fullmatch(pattern, aws.get(key, ''))), 'Invalid AWS ' + key)
+        require(bool(re.fullmatch(re.escape(aws['region']) + r'[a-z]', aws.get('availability_zone', ''))), 'Select a standard AWS availability_zone in the configured region')
         require(aws.get('create_network', 'false') in ['true', 'false'], 'Invalid AWS create_network')
         for key, pattern in [('subnet_id', r'subnet-[a-f0-9]+'), ('security_group_id', r'sg-[a-f0-9]+')]:
             if aws.get('create_network') == 'true':

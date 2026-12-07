@@ -154,6 +154,24 @@ def source_settings(env, root=None):
     return url, revision
 
 
+def select_availability_zone(env, instance_type, requested=None):
+    offerings = aws(env, 'ec2', 'describe-instance-type-offerings', '--location-type', 'availability-zone',
+                    '--filters', 'Name=instance-type,Values=' + instance_type)['InstanceTypeOfferings']
+    zones = aws(env, 'ec2', 'describe-availability-zones', '--filters',
+                'Name=state,Values=available', 'Name=zone-type,Values=availability-zone')['AvailabilityZones']
+    supported = {row['Location'] for row in offerings}
+    available = {row['ZoneName'] for row in zones if row.get('State') == 'available'}
+    candidates = sorted(supported & available)
+    if requested:
+        if requested not in candidates:
+            raise ValueError(f'{instance_type} is not offered in an enabled standard Availability Zone {requested}. '
+                             'Choose another subnet/zone or instance type.')
+        return requested
+    if not candidates:
+        raise ValueError(f'No enabled standard Availability Zone offers {instance_type} in {env["AWS_REGION"]}')
+    return candidates[0]
+
+
 def configuration(env, state):
     scm_url, scm_revision = source_settings(env)
     mode = env.get('EC2_MODE', 'aws')
@@ -194,10 +212,17 @@ def configuration(env, state):
             group = aws(env, 'ec2', 'describe-security-groups', '--group-ids', sg)['SecurityGroups'][0]
             if group['VpcId'] != subnet_info['VpcId']:
                 raise ValueError('Subnet and security group must belong to the same VPC')
+        instance_type = env.get('AWS_INSTANCE_TYPE', 't3.micro')
+        requested_zone = env.get('AWS_AVAILABILITY_ZONE')
+        if subnet:
+            if requested_zone and requested_zone != subnet_info['AvailabilityZone']:
+                raise ValueError('AWS_AVAILABILITY_ZONE does not match the supplied subnet')
+            requested_zone = subnet_info['AvailabilityZone']
+        availability_zone = select_availability_zone(env, instance_type, requested_zone)
         ami = env.get('AWS_AMI_ID') or aws(env, 'ssm', 'get-parameter', '--name',
               '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64')['Parameter']['Value']
         cfg['aws'] = {'create_network': 'true' if create_network else 'false', 'region': env['AWS_REGION'], 'account_id': identity['Account'], 'subnet_id': subnet,
-                      'security_group_id': sg, 'ami_id': ami, 'instance_type': env.get('AWS_INSTANCE_TYPE', 't3.micro')}
+                      'security_group_id': sg, 'ami_id': ami, 'instance_type': instance_type, 'availability_zone': availability_zone}
         # Resolve profile/SSO credentials locally; never write them to generated config.
         if not env.get('AWS_ACCESS_KEY_ID'):
             credentials = aws(env, 'configure', 'export-credentials', '--format', 'process')

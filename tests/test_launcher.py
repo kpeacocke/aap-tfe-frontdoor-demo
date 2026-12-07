@@ -148,6 +148,8 @@ def test_aws_without_default_vpc_uses_managed_network(monkeypatch):
     def fake_aws(env,*args):
         calls.append(args)
         if args==('sts','get-caller-identity'):return {'Account':'123456789012'}
+        if args[1]=='describe-instance-type-offerings':return {'InstanceTypeOfferings':[{'Location':'us-east-1a'}]}
+        if args[1]=='describe-availability-zones':return {'AvailabilityZones':[{'ZoneName':'us-east-1a','State':'available'}]}
         raise AssertionError('No existing network discovery should be needed: '+str(args))
     monkeypatch.setattr(launcher,'aws',fake_aws)
     cfg=launcher.configuration(aws_launcher_env(),{'owner_id':'12345678-1234-1234-1234-123456789012'})
@@ -155,14 +157,17 @@ def test_aws_without_default_vpc_uses_managed_network(monkeypatch):
     assert cfg['aws']['subnet_id']==cfg['aws']['security_group_id']==''
     from demo_contract import validate_config
     validate_config(cfg)
-    assert calls==[('sts','get-caller-identity')]
+    assert all(call[1] not in ['describe-subnets','describe-security-groups'] for call in calls)
+    assert cfg['aws']['availability_zone']=='us-east-1a'
 
 
 def test_explicit_network_is_reused_and_vpc_match_checked(monkeypatch):
     env=aws_launcher_env();env.update(AWS_SUBNET_ID='subnet-123abc',AWS_SECURITY_GROUP_ID='sg-123abc')
     def fake_aws(env,*args):
         if args[0]=='sts':return {'Account':'123456789012'}
-        if args[1]=='describe-subnets':return {'Subnets':[{'VpcId':'vpc-123'}]}
+        if args[1]=='describe-subnets':return {'Subnets':[{'VpcId':'vpc-123','AvailabilityZone':'us-east-1a'}]}
+        if args[1]=='describe-instance-type-offerings':return {'InstanceTypeOfferings':[{'Location':'us-east-1a'}]}
+        if args[1]=='describe-availability-zones':return {'AvailabilityZones':[{'ZoneName':'us-east-1a','State':'available'}]}
         return {'SecurityGroups':[{'VpcId':'vpc-123'}]}
     monkeypatch.setattr(launcher,'aws',fake_aws)
     cfg=launcher.configuration(env,{'owner_id':'12345678-1234-1234-1234-123456789012'})
@@ -235,3 +240,17 @@ def test_inferred_github_ssh_origin_uses_https_for_aap(monkeypatch,tmp_path,remo
     assert launcher.source_settings({},tmp_path)==('https://github.com/example/demo.git','a'*40)
     assert launcher.source_settings({'AAP_SCM_CREDENTIAL':'existing-ssh-key'},tmp_path)[0]==remote
     assert launcher.source_settings({'DEMO_SCM_URL':remote,'DEMO_SCM_REVISION':'a'*40},tmp_path)[0]==remote
+
+
+@pytest.mark.parametrize('requested,expected',[('', 'us-east-1a'), ('us-east-1b','us-east-1b'), ('us-east-1e',None)])
+def test_zone_selection_excludes_unsupported_or_disabled_zones(monkeypatch,requested,expected):
+    def fake_aws(env,*args):
+        if args[1]=='describe-instance-type-offerings':
+            return {'InstanceTypeOfferings':[{'Location':z} for z in ['us-east-1c','us-east-1b','us-east-1a']]}
+        return {'AvailabilityZones':[{'ZoneName':z,'State':'available'} for z in ['us-east-1e','us-east-1b','us-east-1a']]}
+    monkeypatch.setattr(launcher,'aws',fake_aws)
+    if expected:
+        assert launcher.select_availability_zone({'AWS_REGION':'us-east-1'},'t3.micro',requested)==expected
+    else:
+        with pytest.raises(ValueError,match='not offered'):
+            launcher.select_availability_zone({'AWS_REGION':'us-east-1'},'t3.micro',requested)
