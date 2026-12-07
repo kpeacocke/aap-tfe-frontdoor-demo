@@ -5,6 +5,8 @@ images:
     name: registry.access.redhat.com/ubi9/python-311:latest
 # Build and publish once; pin the resulting image digest in your AAP EE.
 dependencies:
+  python_interpreter:
+    python_path: /usr/bin/python3.11
   ansible_core:
     package_pip: ansible-core==2.18.14
   ansible_runner:
@@ -14,3 +16,7 @@ dependencies:
   system:
     - git [platform:rpm]
     - tar [platform:rpm]
+# UBI's source-to-image home is owned by a different UID; AAP runs as UID 1000.
+additional_build_steps:
+  append_final:
+    - ENV HOME=/runner

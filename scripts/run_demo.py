@@ -157,7 +157,9 @@ def configuration(env, state):
            'aap': {'host': required(env, 'AAP_HOST').rstrip('/'),
                    'api_prefix': env.get('AAP_API_PREFIX', '/api/controller/'), 'validate_certs': True,
                    'scm_url': scm_url, 'scm_revision': scm_revision,
-                   'execution_environment': required(env, 'AAP_EXECUTION_ENVIRONMENT'),
+                   'execution_environment': env.get('AAP_EXECUTION_ENVIRONMENT', 'frontdoor-demo-ee'),
+                   'execution_environment_image': env.get('AAP_EXECUTION_ENVIRONMENT_IMAGE', ''),
+                   'registry_credential': env.get('AAP_REGISTRY_CREDENTIAL', ''),
                    'scm_credential': env.get('AAP_SCM_CREDENTIAL', '')},
            'tfe': {'address': env.get('TFE_ADDRESS', 'https://app.terraform.io').rstrip('/'),
                    'organisation': required(env, 'TFE_ORGANISATION'), 'verify_tls': True,
@@ -236,10 +238,33 @@ def run(args, env):
         return execute(args, env, cfg, folder, state)
 
 
+def check_execution_environment(cfg, env):
+    """Fail before TFE writes if the runtime has neither registration nor an image."""
+    from urllib.parse import quote
+    aap = cfg['aap']
+    auth = {'token': env['CONTROLLER_OAUTH_TOKEN']} if env.get('CONTROLLER_OAUTH_TOKEN') else {
+        'basic': (env['CONTROLLER_USERNAME'], env['CONTROLLER_PASSWORD'])}
+    result = api(aap['host'], aap['api_prefix'] + 'v2/execution_environments/?name=' +
+                 quote(aap['execution_environment']), **auth)
+    count = result['count']
+    if count > 1:
+        raise ValueError('Multiple execution environments match the configured name; select a unique AAP_EXECUTION_ENVIRONMENT')
+    image = aap.get('execution_environment_image')
+    if count == 0 and not image:
+        raise ValueError("AAP execution environment '" + aap['execution_environment'] + "' is missing. "
+                         "The maintainer must publish execution-environment.yml (see the Publish execution environment GitHub workflow), "
+                         "then set AAP_EXECUTION_ENVIRONMENT_IMAGE to the published image. The launcher will register it automatically. "
+                         "No Terraform workspace changes have been made by this invocation.")
+    if count == 1 and image and result['results'][0]['image'] != image:
+        raise ValueError('Existing execution environment uses another image. Choose a new name or remove the image override; existing shared EEs are not overwritten.')
+
+
 def execute(args, env, cfg, folder, state):
     aap = cfg['aap']; prefix = aap['api_prefix'] + 'v2/'
     if env.get('CONTROLLER_OAUTH_TOKEN'):
         api(aap['host'], prefix + 'me/', env['CONTROLLER_OAUTH_TOKEN'])
+    if not args.teardown:
+        check_execution_environment(cfg, env)
     api(cfg['tfe']['address'], '/api/v2/organizations/' + cfg['tfe']['organisation'], env['TFE_TOKEN'])
     name = cfg['prefix'] + '-ec2-service'
     config_path = folder / 'config.json'

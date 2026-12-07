@@ -136,3 +136,9 @@ See [validation evidence](docs/validation.md) for what was actually run and the 
 - `tests/`, `scripts/`, `docs/`: repeatable validation and workshop operations
 
 TLS verification defaults to enabled. Use trusted private CAs in the bootstrap machine and EE trust stores. AAP origins must omit the API suffix; configure `/api/controller/` for a gateway and `/api/` for direct controller/AWX. TLS bypass is an explicit configuration choice only for isolated disposable labs.
+
+## Publishing the execution image once
+
+Push `.github/workflows/publish-ee.yml`, then run **Actions → Publish execution environment → Run workflow** on the published revision. It builds the exact dependencies in `execution-environment.yml` for Linux amd64 and publishes `ghcr.io/<owner>/<repository>-ee:<commit>`. Copy the immutable `AAP_EXECUTION_ENVIRONMENT_IMAGE` reference from the workflow summary into the lab `.env`. The launcher registers a missing EE automatically before creating TFE resources. The Linux amd64 image has been built locally and its runtime imports, Terraform collection and offline contract playbook checked as the runtime user. GitHub publication and AAP image-pull execution have not yet been validated.
+
+For credential-only use by other presenters, make the package public once in GitHub package settings. Otherwise create an AAP Container Registry credential for GHCR and set `AAP_REGISTRY_CREDENTIAL` to its name. This is a package maintainer step. The AAP execution node needs network access to pull the image and must use amd64. A registered EE name alone does not prove the image contains the required dependencies or can be pulled; validate the first job before presenting. The shared EE registration is retained on demo teardown.

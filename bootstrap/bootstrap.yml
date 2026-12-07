@@ -31,6 +31,8 @@
             that: lookup('env', 'TFE_RUNTIME_TOKEN') | length > 0
             fail_msg: Export TFE_RUNTIME_TOKEN before bootstrap.
           no_log: true
+        - name: Verify or register the execution environment before Terraform writes
+          ansible.builtin.import_tasks: tasks/ensure_execution_environment.yml
         - name: Configure Terraform control plane
           ansible.builtin.import_tasks: tasks/configure_tfe.yml
         - name: Configure AAP control plane

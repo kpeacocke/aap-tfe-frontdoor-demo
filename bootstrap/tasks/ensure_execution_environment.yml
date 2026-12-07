@@ -1,0 +1,32 @@
+---
+- name: Read the configured execution environment
+  ansible.builtin.uri:
+    url: "{{ cfg.aap.host }}{{ cfg.aap.api_prefix }}v2/execution_environments/?name={{ cfg.aap.execution_environment | urlencode }}"
+    headers:
+      Authorization: "Bearer {{ lookup('env', 'CONTROLLER_OAUTH_TOKEN') }}"
+    validate_certs: "{{ cfg.aap.validate_certs }}"
+    follow_redirects: none
+    unredirected_headers: [Authorization]
+  register: ee_lookup
+  no_log: true
+- name: Require one existing execution environment or a published image
+  ansible.builtin.assert:
+    that:
+      - ee_lookup.json.count | int <= 1
+      - ee_lookup.json.count | int == 1 or cfg.aap.execution_environment_image | default('') | length > 0
+    fail_msg: "Execution environment missing. Publish the demo image and set AAP_EXECUTION_ENVIRONMENT_IMAGE, or select an existing compatible AAP_EXECUTION_ENVIRONMENT."
+- name: Refuse to overwrite a shared execution environment with another image
+  ansible.builtin.assert:
+    that: ee_lookup.json.results[0].image == cfg.aap.execution_environment_image
+    fail_msg: Existing EE uses another image; use a new name for the published demo image.
+  when:
+    - ee_lookup.json.count | int == 1
+    - cfg.aap.execution_environment_image | default('') | length > 0
+- name: Register the published demo image when absent
+  awx.awx.execution_environment:
+    name: "{{ cfg.aap.execution_environment }}"
+    image: "{{ cfg.aap.execution_environment_image }}"
+    credential: "{{ cfg.aap.registry_credential | default(omit, true) }}"
+    pull: missing
+    state: present
+  when: ee_lookup.json.count | int == 0

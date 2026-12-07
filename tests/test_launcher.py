@@ -180,3 +180,45 @@ def test_security_group_without_subnet_is_rejected(monkeypatch):
     env=aws_launcher_env();env['AWS_SECURITY_GROUP_ID']='sg-123abc'
     with pytest.raises(ValueError,match='requires AWS_SUBNET_ID'):
         launcher.configuration(env,{'owner_id':'12345678-1234-1234-1234-123456789012'})
+
+
+@pytest.mark.parametrize('count,image,expected_error',[
+    (0,'','missing'),
+    (0,'ghcr.io/example/demo-ee@sha256:'+'a'*64,None),
+    (1,'',None),
+    (1,'ghcr.io/example/different:tag','another image'),
+    (2,'','Multiple execution environments'),
+])
+def test_execution_environment_preflight(monkeypatch,count,image,expected_error):
+    cfg={'aap':{'host':'https://aap.example.com','api_prefix':'/api/controller/',
+                'execution_environment':'frontdoor-demo-ee','execution_environment_image':image}}
+    calls=[]
+    def fake_api(*args,**kwargs):
+        calls.append((args,kwargs))
+        return {'count':count,'results':[{'image':'ghcr.io/example/demo:tag'}]*count}
+    monkeypatch.setattr(launcher,'api',fake_api)
+    env={'CONTROLLER_USERNAME':'admin','CONTROLLER_PASSWORD':'test-password'}
+    if expected_error:
+        with pytest.raises(ValueError,match=expected_error):launcher.check_execution_environment(cfg,env)
+    else:launcher.check_execution_environment(cfg,env)
+    assert len(calls)==1
+    assert '/execution_environments/?name=frontdoor-demo-ee' in calls[0][0][1]
+    assert calls[0][1]['basic']==('admin','test-password')
+
+
+def test_missing_execution_environment_stops_before_tfe_or_bootstrap(monkeypatch,tmp_path):
+    from types import SimpleNamespace
+    cfg={'aap':{'host':'https://aap.example.com','api_prefix':'/api/controller/',
+                'execution_environment':'missing-ee'}}
+    calls=[]
+    def fake_api(origin,path,*args,**kwargs):
+        calls.append(origin+path)
+        if 'execution_environments' in path:return {'count':0,'results':[]}
+        return {}
+    monkeypatch.setattr(launcher,'api',fake_api)
+    def no_subprocess(*args,**kwargs):raise AssertionError('Bootstrap must not run')
+    monkeypatch.setattr(launcher.subprocess,'run',no_subprocess)
+    with pytest.raises(ValueError,match='missing'):
+        launcher.execute(SimpleNamespace(teardown=False),{'CONTROLLER_OAUTH_TOKEN':'test'},cfg,tmp_path,{})
+    assert len(calls)==2
+    assert all(url.startswith('https://aap.example.com/') for url in calls)
