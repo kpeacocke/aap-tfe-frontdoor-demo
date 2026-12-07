@@ -222,3 +222,16 @@ def test_missing_execution_environment_stops_before_tfe_or_bootstrap(monkeypatch
         launcher.execute(SimpleNamespace(teardown=False),{'CONTROLLER_OAUTH_TOKEN':'test'},cfg,tmp_path,{})
     assert len(calls)==2
     assert all(url.startswith('https://aap.example.com/') for url in calls)
+
+
+@pytest.mark.parametrize('remote',['git@github.com:example/demo.git','ssh://git@github.com/example/demo.git'])
+def test_inferred_github_ssh_origin_uses_https_for_aap(monkeypatch,tmp_path,remote):
+    from types import SimpleNamespace
+    def fake_run(command,**kwargs):
+        args=command[1:]
+        output=remote if args==['remote','get-url','origin'] else ('a'*40 if args==['rev-parse','HEAD'] else '')
+        return SimpleNamespace(returncode=0,stdout=output)
+    monkeypatch.setattr(launcher.subprocess,'run',fake_run)
+    assert launcher.source_settings({},tmp_path)==('https://github.com/example/demo.git','a'*40)
+    assert launcher.source_settings({'AAP_SCM_CREDENTIAL':'existing-ssh-key'},tmp_path)[0]==remote
+    assert launcher.source_settings({'DEMO_SCM_URL':remote,'DEMO_SCM_REVISION':'a'*40},tmp_path)[0]==remote

@@ -127,7 +127,14 @@ def source_settings(env, root=None):
             return ''
         return result.stdout.strip() if result.returncode == 0 else ''
 
+    inferred_url = not url
     url = url or git('remote', 'get-url', 'origin')
+    # A presenter's SSH key is not available on AAP. Use HTTPS for inferred
+    # github.com remotes unless an AAP SCM credential was explicitly selected.
+    if inferred_url and not env.get('AAP_SCM_CREDENTIAL'):
+        match = re.fullmatch(r'(?:git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)', url or '')
+        if match:
+            url = 'https://github.com/' + match.group(1)
     if not url:
         raise ValueError('Demo publication is incomplete: no packaged source URL or Git origin. '
                          'The maintainer must publish this repository and configure its origin; no SCM entry is needed in your .env.')
